@@ -5,7 +5,7 @@ export type Datos = Record<'beneficiary' | 'address' | 'street' | 'city' | 'prov
 export type Pago = {
   id: string; codigo: string; num: number; monto: number; moneda: string; estado: Estado; beneficiario: string; ref: string; leyendo: boolean
   cargado: string; recibido?: string | null; aprobado: string | null; carta_en: string | null; swift_en: string | null
-  final_id?: string | null; final?: string | null; ver_carta?: boolean; ver_swift?: boolean; hay_carta?: boolean; hay_swift?: boolean
+  final_id?: string | null; final?: string | null; ver_carta?: boolean; ver_swift?: boolean; hay_carta?: boolean; carta_ok?: string | null; carta_ok_por?: string; carta_obs?: string; hay_swift?: boolean
   cliente_id?: string; cliente?: string; titular?: string; eliminado?: string | null; eliminado_por?: string | null; sociedad_id?: string | null; fecha_envio?: string | null; version?: number; swift_estado?: string | null
 }
 export type Documento = { id: string; tipo: 'origen' | 'carta' | 'swift'; nombre: string; ruta: string; mime: string; subido: string; publicado: boolean }

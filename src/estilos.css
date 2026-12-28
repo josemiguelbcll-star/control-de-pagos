@@ -132,3 +132,7 @@ html{scroll-padding-bottom:var(--foot)}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 .paper.lt{container-type:inline-size;background:#fff;color:#202124;font-family:Roboto,Arial,sans-serif;padding:16px 12px}.lt h5{letter-spacing:0;margin:clamp(22px,4.6cqw,46px) 0 clamp(14px,2.6cqw,30px);font:500 clamp(16px,2.2cqw,26px)/1.2 Roboto,Arial,sans-serif;color:#202124}.lt dl{margin:0;grid-template-columns:minmax(0,48fr) minmax(0,52fr);gap:clamp(6px,.6cqw,8px) 0;font-size:clamp(14px,2cqw,24px);line-height:1.3}.lt dt{color:#5f6368;padding-right:clamp(10px,9cqw,110px)}.lt dd{margin:0;color:#202124}.lt .st{margin:0;color:#5f6368;font-size:clamp(12px,1.5cqw,16px);line-height:1.4}
 .slot .fields{grid-template-columns:minmax(0,1fr)}
+.card.todo{border:2px solid var(--roseink)}
+.alert.ask{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}.alert.ask>span{flex:1 1 240px}.alert.ask strong{display:block}
+@media(max-width:700px){.alert.ask button{width:100%}}
+.todo .prev{max-height:none}@media(max-width:900px){.conf .tl{display:none}}

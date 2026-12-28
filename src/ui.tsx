@@ -30,12 +30,12 @@ export const Entre = ({ children }: { children: ReactNode }) => <div className="
 export const Volver = ({ a, children = 'Volver al listado' }: { a: string; children?: ReactNode }) => { const { ir } = useApp(); return <button className="bk" style={{ display: 'block', marginTop: 14 }} onClick={() => ir(a)}>{children}</button> }
 
 export function Fechas({ p, rol, todas }: { p: Pago; rol: Rol; todas?: boolean }) {
-  const l: [string, string | null | undefined][] = [[rol === 'admin' ? 'Recibido' : 'Cargado', rol === 'admin' ? p.recibido : p.cargado], ['Aprobado', p.aprobado], ['Carta', p.carta_en], ['SWIFT', p.swift_en]]
+  const l: [string, string | null | undefined][] = [[rol === 'admin' ? 'Recibido' : 'Cargado', rol === 'admin' ? p.recibido : p.cargado], ['Aprobado', p.aprobado], ['Carta', p.carta_en], ...(rol === 'final' ? [] : [['Confirmada', p.carta_ok] as [string, string | null | undefined]]), ['SWIFT', p.swift_en]]
   return <span className="fch">{l.filter(x => todas || x[1]).map(([n, d]) => <span key={n}>{n} <b>{fecha(d) || 'pendiente'}</b></span>)}</span>
 }
 
 export function Hero({ titulo, boton, rotulo, lista, etapas, pagos }: { titulo: string; boton?: ReactNode; rotulo: string; lista: Pago[]; etapas: Etapa[]; pagos: Pago[] }) {
-  const { pestana, ponerPestana } = useApp(), T = totales(lista).map(([m, n]) => fmt(n, m)), G = etapas.map(e => ({ ...e, l: pagos.filter(p => e.estados.includes(p.estado)) }))
+  const { pestana, ponerPestana } = useApp(), T = totales(lista).map(([m, n]) => fmt(n, m)), G = etapas.map(e => ({ ...e, l: pagos.filter(e.es) }))
   return <section className="hero">
     <div className="top"><h2>{titulo}</h2>{boton}</div><div className="lab">{rotulo}</div>
     <div className="fig">{T[0] ?? 'USD 0,00'}{T.length > 1 && <small>y {T.slice(1).join(' y ')}</small>}</div>

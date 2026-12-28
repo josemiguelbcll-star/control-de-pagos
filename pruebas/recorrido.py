@@ -29,16 +29,19 @@ with sync_playwright() as p:
     # el cliente cambia el monto mientras el admin mira
     a.get_by_role('button',name='Aprobar',exact=True).click(); B(c,'Editar monto'); c.fill('#e_m','5536'); B(c,'Guardar monto'); ve(c,'Monto actualizado'); a.get_by_role('button',name='Sí, aprobar').click(); ve(a,'El pago cambió mientras lo mirabas'); ok('no aprueba si el monto cambió mientras miraba')
     ve(a,'Antes').__class__ if False else None; ve(a,'USD 5.536,00'); a.get_by_role('button',name='Aprobar',exact=True).click(); a.get_by_role('button',name='Sí, aprobar').click(); ve(a,'Lista, sin subir'); foto(a,'admin-aprobado'); ok('aprueba con advertencias a la vista')
-    # sin cuenta elegida no se copia ni se sube; se puede cargar una nueva ahí mismo
-    B(a,'Copiar para el operador'); ve(a,'Primero elegí la cuenta que paga'); assert a.get_by_role('button',name='Subir al cliente',exact=True).is_disabled()
+    # sin cuenta elegida no se sube la carta; se puede cargar una nueva ahí mismo
+    assert a.get_by_role('button',name='Copiar para el operador',exact=True).count()==0 and a.get_by_role('button',name='Subir al cliente',exact=True).is_disabled()
     a.get_by_text('Agregar o cambiar cuentas').click(); B(a,'Agregar cuenta'); a.fill('#sn_nueva','EMPRESA TRES LLC'); a.fill('#sc_nueva','Checking - *33'); B(a,'Guardar'); ve(a,'EMPRESA TRES LLC - Checking - *33'); foto(a,'admin-cuenta-nueva')
     a.get_by_label('Cuenta que paga').select_option(label='EMPRESA UNO LLC (Checking - *00)'); ve(a,'EMPRESA UNO LLC - Checking - *00'); a.reload(); ve(a,'EMPRESA UNO LLC - Checking - *00'); ok('elige y agrega la cuenta que paga desde la operación')
+    espera(c); ve(c,'La carta de pago todavía no está subida'); B(a,'Subir al cliente'); ve(a,'la confirme.'); ve(a,'Se habilita cuando tu cliente confirme'); foto(a,'admin-espera-confirmacion')
+    # el cliente pide una corrección y después confirma
+    c.get_by_role('button',name=re.compile('^Operaciones')).click(); espera(c); ve(c,'Confirmá la carta de OP-101'); foto(c,'cliente-aviso-carta'); B(c,'Revisar'); ve(c,'Revisá la carta de pago'); foto(c,'cliente-revisa-carta'); B(c,'Hay algo para corregir'); c.fill('#m_t','La cuenta que paga es otra'); B(c,'Enviar'); ve(c,'Lo que pediste')
+    espera(a); ve(a,'pide corregir la carta'); foto(a,'admin-carta-observada'); B(a,'Corregir la carta'); B(a,'Subir al cliente'); ve(a,'la confirme.'); espera(c); B(c,'Está bien, confirmar'); ve(c,'¿Autorizás el pago de USD 5.536,00?'); c.get_by_role('alertdialog').scroll_into_view_if_needed(); foto(c,'cliente-autoriza'); B(c,'Sí, autorizar el pago'); ve(c,'Confirmaste la carta'); espera(a); ve(a,'Confirmada por Importadora Demo'); foto(a,'admin-confirmada'); ok('el cliente pide corregir la carta y después autoriza el pago')
     B(a,'Copiar para el operador'); ve(a,'Ya los copiaste'); t=a.evaluate('navigator.clipboard.readText()'); assert 'MONTO: USD 5,536.00' in t and 'Pagar desde: EMPRESA UNO' in t,t; ok('copia los datos para el operador')
-    espera(c); ve(c,'La carta de pago todavía no está subida'); B(a,'Subir al cliente'); ve(a,'Tu cliente la ve desde'); espera(c); ve(c,'La carta de pago ya está')
     with c.expect_download() as d: B(c,'Descargar carta de pago')
     d.value.save_as(T+'/carta.pdf'); assert open(T+'/carta.pdf','rb').read(4)==b'%PDF'; foto(c,'cliente-ficha'); ok('la carta sale en PDF: '+d.value.suggested_filename)
     # SWIFT que no coincide
-    a.locator('.slot').nth(1).locator('input[type=file]').set_input_files(T+'/swift-mal.pdf'); ve(a,'No coincide con lo aprobado'); foto(a,'admin-incidente'); espera(c); ve(c,'La carta de pago ya está'); assert c.get_by_text('no coincide').count()==0; ok('un SWIFT distinto se frena y el cliente no lo ve')
+    a.locator('.slot').nth(1).locator('input[type=file]').set_input_files(T+'/swift-mal.pdf'); ve(a,'No coincide con lo aprobado'); foto(a,'admin-incidente'); espera(c); ve(c,'Confirmaste la carta'); assert c.get_by_text('no coincide').count()==0; ok('un SWIFT distinto se frena y el cliente no lo ve')
     a.locator('.slot').nth(1).locator('input[type=file]').set_input_files(T+'/swift.pdf'); ve(a,'Coincide con lo aprobado'); ok('con el SWIFT correcto la operación termina')
     # el final no se entera hasta que se lo envían
     espera(f); f.get_by_text('OP-101').first.click(); ve(f,'Tu pago está programado'); assert f.get_by_text('Descargar SWIFT').count()==0; espera(c)

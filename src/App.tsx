@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { configurado, cuandoCorte, rpc, sb } from './lib/api'
-import { cuantosPendientes, type Filtros, SIN } from './lib/estados'
+import { cuantosPendientes, type Filtros, porConfirmar, SIN } from './lib/estados'
 import { hoy } from './lib/formato'
 import type { Cuenta, Detalle, Novedad, Pago, Sociedad, Yo } from './lib/tipos'
 import { Contexto, type Ctx, Mal, useApp, Volver } from './ui'
@@ -56,7 +56,7 @@ function Adentro({ yo, salir, verYo }: { yo: Yo; salir: () => void; verYo: () =>
   const inicio = 'operaciones', sec = ruta[0] ?? inicio, sinLeer = novedades.filter(n => !n.leida).length
   const ctx = useMemo<Ctx>(() => ({ yo, pagos, cuentas, novedades, sociedades, ruta, ir, cargando, filtros, ponerFiltros, pestana, ponerPestana: setPestana, asc, ponerAsc: setAsc, avisar, refrescar }), [yo, pagos, cuentas, novedades, sociedades, ruta, ir, cargando, filtros, ponerFiltros, pestana, asc, avisar, refrescar])
   const menu: [string, string, string, number, boolean][] = admin ? [['operaciones', ICONO.lista, 'Pagos', 0, sec === 'operaciones'], ['pendientes', ICONO.doc, 'Pendientes', cuantosPendientes(pagos), sec === 'pendientes'], ['cuentas', ICONO.gente, 'Clientes', 0, sec === 'cuentas']]
-    : [['operaciones', ICONO.lista, 'Operaciones', yo.rol === 'cliente' ? pagos.filter(p => p.estado === 'por_enviar').length : 0, sec === 'operaciones'], ['nuevo', ICONO.subir, 'Nuevo pago', 0, sec === 'nuevo'], ...(yo.puede_abrir ? [['clientes', ICONO.gente, 'Mis clientes', 0, sec === 'clientes' || sec === 'cuentas'] as [string, string, string, number, boolean]] : [])]
+    : [['operaciones', ICONO.lista, 'Operaciones', yo.rol === 'cliente' ? pagos.filter(p => p.estado === 'por_enviar' || porConfirmar(p)).length : 0, sec === 'operaciones'], ['nuevo', ICONO.subir, 'Nuevo pago', 0, sec === 'nuevo'], ...(yo.puede_abrir ? [['clientes', ICONO.gente, 'Mis clientes', 0, sec === 'clientes' || sec === 'cuentas'] as [string, string, string, number, boolean]] : [])]
   const abrir = (r: string) => { setFiltros(SIN); setPestana('todas'); ir(r) }, n = admin ? 'Administrador' : yo.nombre, cuenta = useRef<HTMLDetailsElement>(null)
   useEffect(() => { const f = (e: MouseEvent) => { if (cuenta.current?.open && !cuenta.current.contains(e.target as Node)) cuenta.current.open = false }; document.addEventListener('click', f); return () => document.removeEventListener('click', f) }, [])
   const pantalla = sec === 'clave' ? <CambiarClave yo={yo} alTerminar={() => { avisar('Contraseña guardada'); ir(inicio); verYo() }} alSalir={() => ir(inicio)} />

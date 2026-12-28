@@ -11,6 +11,7 @@ const ver = (sub: string, id: string) => x.como(sub)('ver_pago', { p_id: id })
 const aprobar = async (id: string) => x.como(x.admin)('aprobar_pago', { p_id: id, p_version: (await ver(x.admin, id)).version, p_advertencias: ['Primera vez'] })
 const soc = async () => (await x.como(x.admin)('listar_sociedades'))[0].id
 const carta = async (id: string) => x.como(x.admin)('subir_carta', { p_id: id, p_sociedad: await soc(), p_fecha: '2027-01-04' })
+const confirmar = async (id: string, sub = x.a) => x.como(sub)('confirmar_carta', { p_id: id, p_carta_en: (await ver(sub, id)).carta_en })
 const swift = async (id: string, l: object | null = SWIFT, e: string | null = null) => { const d = await x.como(x.admin)('adjuntar_documento', { p_id: id, p_tipo: 'swift', p_documento: await x.archivo(x.admin, 'swift.pdf') }); return x.srv('srv_guardar_comprobante', { p_doc: d, p_lectura: l, p_error: e }) }
 const no = (p: Promise<unknown>, m?: RegExp) => m ? expect(p).rejects.toThrow(m) : expect(p).rejects.toThrow()
 
@@ -101,7 +102,7 @@ describe('aprobación', () => {
     expect(await x.srv('srv_guardar_lectura', { p_id: id, p_inicio: t.inicio, p_lectura: LECTURA, p_dudas: [] })).toBe(false); expect((await ver(x.admin, id)).beneficiario).toBe('')
   })
   it('detecta duplicados, saldo, cuenta cambiada y archivo repetido', async () => {
-    const h = 'a'.repeat(64), p1 = await enviar(x.a, 5535, { p_documentos: [await x.archivo(x.a, 'p.pdf', h)] }); await leer(p1); await aprobar(p1); await carta(p1)
+    const h = 'a'.repeat(64), p1 = await enviar(x.a, 5535, { p_documentos: [await x.archivo(x.a, 'p.pdf', h)] }); await leer(p1); await aprobar(p1); await carta(p1); await confirmar(p1)
     const p2 = await enviar(x.b, 5535, { p_documentos: [await x.archivo(x.b, 'p.pdf', h)] }); await leer(p2, { ...LECTURA, account: '999' })
     const a = (await ver(x.admin, p2)).interno.antecedentes; expect(a).toMatchObject({ pagos_previos: 1, misma_cuenta: 0, pagado: 5535, duplicados: ['OP-101'], mismo_archivo: ['OP-101'] })
   })
@@ -118,19 +119,19 @@ describe('carta y SWIFT', () => {
     const id = await listo(); expect((await ver(x.a, id)).carta).toBeNull(); await carta(id); const c = (await ver(x.a, id)).carta
     expect(c.secciones[0].filas).toEqual([['Cuenta', 'EMPRESA UNO LLC - Checking - *00'], ['Tipo de transferencia bancaria', 'USD international wire'], ['Fecha de envío', '01/04/2027'], ['Cantidad', '5,535.00'], ['Moneda', 'USD'], ['Estado', 'Programada']])
     expect(c.secciones[1].filas.find((f: string[]) => f[0].startsWith('Cuenta'))[1]).toBe('3901 0000 1234 5678 901')
-    await x.como(x.admin)('quitar_carta', { p_id: id }); expect(await ver(x.a, id)).toMatchObject({ estado: 'aprobada', carta: null }); expect(JSON.stringify(await x.como(x.a)('listar_novedades'))).not.toMatch(/ver la carta/)
+    await x.como(x.admin)('quitar_carta', { p_id: id }); expect(await ver(x.a, id)).toMatchObject({ estado: 'aprobada', carta: null }); expect(JSON.stringify(await x.como(x.a)('listar_novedades'))).not.toMatch(/la carta de pago/)
   })
-  it('cierra solo si coincide todo', async () => { const id = await listo(); await carta(id); expect(await swift(id)).toBe('coincide'); expect((await ver(x.a, id)).estado).toBe('cerrada') })
+  it('cierra solo si coincide todo', async () => { const id = await listo(); await carta(id); await confirmar(id); expect(await swift(id)).toBe('coincide'); expect((await ver(x.a, id)).estado).toBe('cerrada') })
   it.each([['un dígito de la cuenta', { account: '3901000012345678902' }], ['el monto', { amount: 5535.01 }], ['la moneda', { currency: 'EUR' }], ['el beneficiario', { beneficiary: 'Otra Empresa Ltd' }], ['el banco', { swift: 'EXMPCNBJ' }], ['una cuenta sin leer', { account: '' }]])('frena si difiere %s', async (_n, d) => {
-    const id = await listo(); await carta(id); expect(await swift(id, { ...SWIFT, ...d })).toBe('difiere')
+    const id = await listo(); await carta(id); await confirmar(id); expect(await swift(id, { ...SWIFT, ...d })).toBe('difiere')
     expect((await ver(x.admin, id)).estado).toBe('incidente'); const c = await ver(x.a, id); expect(c.estado).toBe('carta'); expect(c.documentos.some((q: any) => q.tipo === 'swift')).toBe(false)
   })
   it('un SWIFT ilegible no cierra; el administrador puede aceptarlo y queda registrado', async () => {
-    const id = await listo(); await no(x.como(x.admin)('aceptar_swift', { p_id: id }), /Primero subí/); expect(await swift(id, null, 'ilegible')).toBe('error'); expect((await ver(x.admin, id)).estado).toBe('aprobada')
+    const id = await listo(); await no(x.como(x.admin)('aceptar_swift', { p_id: id }), /Primero subí/); await carta(id); await confirmar(id); expect(await swift(id, null, 'ilegible')).toBe('error'); expect((await ver(x.admin, id)).estado).toBe('carta')
     await x.como(x.admin)('aceptar_swift', { p_id: id }); expect((await ver(x.a, id)).estado).toBe('cerrada'); expect(JSON.stringify((await ver(x.admin, id)).historial)).toMatch(/revisado a mano/); expect(JSON.stringify((await ver(x.a, id)).historial)).not.toMatch(/a mano/)
   })
   it('el cliente final no se entera del SWIFT hasta que su cliente se lo envía, y el archivo tampoco se abre', async () => {
-    const id = await listo(x.f); await carta(id); await swift(id); const ruta = (await ver(x.admin, id)).documentos.find((d: any) => d.tipo === 'swift').ruta
+    const id = await listo(x.f); await carta(id); await confirmar(id); await swift(id); const ruta = (await ver(x.admin, id)).documentos.find((d: any) => d.tipo === 'swift').ruta
     let v = await ver(x.f, id); expect(v).toMatchObject({ estado: 'carta', swift_en: null }); expect(JSON.stringify([v, await x.como(x.f)('listar_novedades')])).not.toMatch(/swift\.pdf|el SWIFT|ver_swift|hay_swift/)
     expect(await x.ve(x.f, ruta)).toBe(false); expect(await x.ve(x.b, ruta)).toBe(false); expect(await x.ve(x.a, ruta)).toBe(true)
     await x.como(x.a)('mostrar_al_final', { p_id: id, p_que: 'swift', p_si: true }); v = await ver(x.f, id); expect(v.estado).toBe('cerrada'); expect(await x.ve(x.f, ruta)).toBe(true)
@@ -177,5 +178,37 @@ describe('cuenta que paga', () => {
     expect(JSON.stringify(await cl('ver_pago', { p_id: p2 }))).not.toContain('EMPRESA DOS')
     await ad('subir_carta', { p_id: p2, p_sociedad: dos, p_fecha: '2027-01-04' })
     await expect(ad('elegir_sociedad', { p_id: p2, p_sociedad: uno })).rejects.toThrow(/cambió de estado/)
+  })
+})
+
+describe('confirmación de la carta', () => {
+  const listo = async (sub = x.a) => { const id = await enviar(sub); if (sub === x.f) await x.como(x.a)('enviar_a_aprobacion', { p_id: id }); await leer(id); await aprobar(id); return id }
+  const ad = (fn: string, a: object) => x.como(x.admin)(fn, a as any), falta = /falta que el cliente confirme/
+  it('sin confirmación no hay datos para el operador ni SWIFT', async () => {
+    const id = await listo(); await no(ad('marcar_copiado', { p_id: id }), falta); await no(swift(id), falta)
+    await carta(id); await no(ad('marcar_copiado', { p_id: id }), falta); await no(swift(id), falta)
+    await confirmar(id); expect((await ver(x.admin, id)).carta_ok_por).toBe('Importadora Prueba'); await ad('marcar_copiado', { p_id: id }); expect(await swift(id)).toBe('coincide')
+  })
+  it('solo confirma el cliente dueño del pago, y solo la carta que está mirando', async () => {
+    const id = await listo(x.f); await no(x.como(x.a)('confirmar_carta', { p_id: id, p_carta_en: null }), /ya no se puede/); await carta(id); const vieja = (await ver(x.a, id)).carta_en
+    await no(x.como(x.f)('confirmar_carta', { p_id: id, p_carta_en: vieja }), /permiso/); await no(x.como(x.b)('confirmar_carta', { p_id: id, p_carta_en: vieja }), /No encontramos/); await no(x.como(x.b)('observar_carta', { p_id: id, p_mensaje: 'cualquier cosa' }), /No encontramos/)
+    await ad('quitar_carta', { p_id: id }); await carta(id); await no(x.como(x.a)('confirmar_carta', { p_id: id, p_carta_en: vieja }), /cambió mientras/); await no(x.como(x.a)('confirmar_carta', { p_id: id, p_carta_en: null }), /cambió mientras/)
+  })
+  it('el cliente final ve la carta recién cuando su cliente la confirma', async () => {
+    const id = await listo(x.f); await carta(id); expect(await ver(x.f, id)).toMatchObject({ estado: 'aprobada', carta: null, carta_en: null }); expect(JSON.stringify([await ver(x.f, id), await x.como(x.f)('listar_novedades')])).not.toMatch(/carta_ok|carta_obs|confirm/)
+    await confirmar(id); expect((await ver(x.f, id)).estado).toBe('carta'); expect(JSON.stringify(await x.como(x.f)('listar_novedades'))).toMatch(/Ya podés ver la carta/); expect(JSON.stringify((await ver(x.f, id)).historial)).not.toMatch(/autorizó/)
+  })
+  it('pedir una corrección avisa al administrador, y la carta nueva se vuelve a confirmar', async () => {
+    const id = await listo(); await carta(id); await no(x.como(x.a)('observar_carta', { p_id: id, p_mensaje: ' ' }), /qué hay que corregir/); await x.como(x.a)('observar_carta', { p_id: id, p_mensaje: 'Falta la referencia' })
+    expect(await ver(x.admin, id)).toMatchObject({ carta_obs: 'Falta la referencia', carta_ok: null }); expect(JSON.stringify(await ad('listar_novedades', {}))).toMatch(/pide corregir la carta/); await no(swift(id), falta)
+    await ad('quitar_carta', { p_id: id }); await carta(id); expect(await ver(x.a, id)).toMatchObject({ carta_obs: '', carta_ok: null }); await confirmar(id); await no(x.como(x.a)('observar_carta', { p_id: id, p_mensaje: 'otra cosa' }), /Ya confirmaste/)
+  })
+  it('quitar la carta o modificar el pago anula la confirmación', async () => {
+    const id = await listo(); await carta(id); await confirmar(id); await ad('quitar_carta', { p_id: id }); expect((await ver(x.admin, id)).carta_ok).toBeNull(); await carta(id); await no(swift(id), falta); await confirmar(id)
+    expect(await swift(id, { ...SWIFT, amount: 1 })).toBe('difiere'); await ad('quitar_carta', { p_id: id }); expect((await ver(x.admin, id)).carta_ok).not.toBeNull(); expect(await swift(id, null, 'ilegible')).toBe('error')
+    await ad('modificar_pago', { p_id: id, p_monto: 5000, p_moneda: 'USD', p_datos: LECTURA }); await aprobar(id); await carta(id); expect((await ver(x.admin, id)).carta_ok).toBeNull(); await no(swift(id), falta)
+  })
+  it('el administrador puede registrar que le confirmaron por otro medio, y el cliente lo ve', async () => {
+    const id = await listo(); await carta(id); await confirmar(id, x.admin); const c = await ver(x.a, id); expect(c.carta_ok_por).toBe('Administrador'); expect(JSON.stringify(c.historial)).toMatch(/por otro medio/); expect(await swift(id)).toBe('coincide')
   })
 })
