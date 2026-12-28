@@ -1,0 +1,45 @@
+{
+  "name": "control-de-pagos",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "vite",
+    "demo": "node dev/servidor-local.mjs",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "crear-admin": "node scripts/crear-admin.mjs",
+    "verificar": "node scripts/verificar.mjs",
+    "test:pantallas": "python3 pruebas/recorrido.py"
+  },
+  "dependencies": {
+    "@fontsource-variable/libre-franklin": "5.3.1",
+    "@fontsource/roboto": "5.3.1",
+    "@supabase/supabase-js": "2.120.0",
+    "pdfmake": "0.2.23",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "write-excel-file": "4.1.13"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  },
+  "overrides": {
+    "archiver-node": {
+      "minimatch": "^11.0.8"
+    },
+    "readdir-glob": {
+      "minimatch": "^11.0.8"
+    }
+  }
+}

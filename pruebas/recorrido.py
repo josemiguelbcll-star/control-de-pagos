@@ -1,0 +1,56 @@
+# Recorrido completo en el navegador contra la demo local (npm run demo).  python3 pruebas/recorrido.py
+import base64, hashlib, hmac, re, struct, time, sys, os
+from playwright.sync_api import sync_playwright
+URL='http://localhost:'+os.environ.get('PUERTO_WEB','5173'); K='demo-clave-2026'; T=os.environ.get('SALIDA','/tmp/rec'); os.makedirs(T,exist_ok=True)
+def totp(s):
+    k=base64.b32decode(s); h=hmac.new(k,struct.pack('>Q',int(time.time()//30)),hashlib.sha1).digest(); o=h[19]&15; return '%06d'%((struct.unpack('>I',h[o:o+4])[0]&0x7fffffff)%10**6)
+PDF=b'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]>>endobj\ntrailer<</Root 1 0 R>>'
+open(T+'/proforma.pdf','wb').write(PDF); open(T+'/swift.pdf','wb').write(PDF+b'swift'); open(T+'/swift-mal.pdf','wb').write(PDF+b'mal')
+errs=[]; n=0
+with sync_playwright() as p:
+    b=p.chromium.launch()
+    def persona(movil=True):
+        c=b.new_context(viewport={'width':390,'height':844} if movil else {'width':1280,'height':860},is_mobile=movil,has_touch=movil,accept_downloads=True,permissions=['clipboard-read','clipboard-write']); g=c.new_page(); g.set_default_timeout(9000)
+        g.on('pageerror',lambda e:errs.append(str(e))); g.on('console',lambda m:errs.append(m.text) if m.type=='error' else None); g.goto(URL); return g
+    def B(g,t,i=0): g.get_by_role('button',name=t,exact=True).nth(i).click()
+    def foto(g,t):
+        global n; n+=1; g.wait_for_timeout(250); g.screenshot(path=f'{T}/{n:02d}-{t}.png'); w=g.evaluate('document.documentElement.scrollWidth'); v=g.viewport_size['width']; assert w<=v,(t,w)
+    def entrar(g,u,k=K): g.fill('#l_u',u); g.fill('#l_c',k); B(g,'Ingresar')
+    def ve(g,t): g.get_by_text(t).first.wait_for()
+    def espera(g): g.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); g.wait_for_timeout(500)
+    ok=lambda t:print('ok ',t)
+    # cliente final carga
+    f=persona(); entrar(f,'ferreteria.demo','mala-mala-mala'); ve(f,'Usuario o contraseña incorrectos'); entrar(f,'ferreteria.demo'); ve(f,'Mis operaciones'); B(f,'Nuevo pago'); f.set_input_files('input[type=file]:not([capture])',T+'/proforma.pdf'); B(f,'Enviar pago'); ve(f,'Escribí el monto a pagar'); f.fill('#monto','5.535,00'); ve(f,'cinco mil quinientos treinta y cinco'); foto(f,'final-nuevo'); B(f,'Enviar pago'); ve(f,'OP-101'); ok('el cliente final carga un pago')
+    # cliente lo envía y carga uno propio
+    c=persona(); entrar(c,'importadora.demo'); ve(c,'OP-101'); foto(c,'cliente-lista'); c.get_by_role('button',name=re.compile('^Novedades')).click(); ve(c,'Ferretería Demo cargó un pago'); foto(c,'cliente-novedades'); c.get_by_text('Ferretería Demo cargó un pago').click(); B(c,'Enviar a aprobación'); ve(c,'El pago está en aprobación'); ok('el cliente lo revisa desde la novedad y lo envía')
+    # admin: segundo factor
+    a=persona(False); entrar(a,'admin'); a.get_by_text('No puedo escanear').click(); s=a.locator('details strong').inner_text(); a.fill('#t_c','000000'); B(a,'Verificar'); ve(a,'El código no es correcto'); a.fill('#t_c',totp(s)); B(a,'Verificar'); ve(a,'OP-101'); ok('el administrador configura el segundo factor'); foto(a,'admin-lista')
+    a.get_by_text('OP-101').click(); ve(a,'Primera vez que se paga'); ve(a,'KYC simulado'); foto(a,'admin-revision')
+    # el cliente cambia el monto mientras el admin mira
+    a.get_by_role('button',name='Aprobar',exact=True).click(); B(c,'Editar monto'); c.fill('#e_m','5536'); B(c,'Guardar monto'); ve(c,'Monto actualizado'); a.get_by_role('button',name='Sí, aprobar').click(); ve(a,'El pago cambió mientras lo mirabas'); ok('no aprueba si el monto cambió mientras miraba')
+    ve(a,'Antes').__class__ if False else None; ve(a,'USD 5.536,00'); a.get_by_role('button',name='Aprobar',exact=True).click(); a.get_by_role('button',name='Sí, aprobar').click(); ve(a,'Lista, sin subir'); foto(a,'admin-aprobado'); ok('aprueba con advertencias a la vista')
+    B(a,'Copiar para el operador'); ve(a,'Ya los copiaste'); t=a.evaluate('navigator.clipboard.readText()'); assert 'MONTO: USD 5,536.00' in t and 'Pagar desde: EMPRESA UNO' in t,t; ok('copia los datos para el operador')
+    espera(c); ve(c,'La carta de pago todavía no está subida'); B(a,'Subir al cliente'); ve(a,'Tu cliente la ve desde'); espera(c); ve(c,'La carta de pago ya está')
+    with c.expect_download() as d: B(c,'Descargar carta de pago')
+    d.value.save_as(T+'/carta.pdf'); assert open(T+'/carta.pdf','rb').read(4)==b'%PDF'; foto(c,'cliente-ficha'); ok('la carta sale en PDF: '+d.value.suggested_filename)
+    # SWIFT que no coincide
+    a.locator('.slot').nth(1).locator('input[type=file]').set_input_files(T+'/swift-mal.pdf'); ve(a,'No coincide con lo aprobado'); foto(a,'admin-incidente'); espera(c); ve(c,'La carta de pago ya está'); assert c.get_by_text('no coincide').count()==0; ok('un SWIFT distinto se frena y el cliente no lo ve')
+    a.locator('.slot').nth(1).locator('input[type=file]').set_input_files(T+'/swift.pdf'); ve(a,'Coincide con lo aprobado'); ok('con el SWIFT correcto la operación termina')
+    # el final no se entera hasta que se lo envían
+    espera(f); f.get_by_text('OP-101').first.click(); ve(f,'Tu pago está programado'); assert f.get_by_text('Descargar SWIFT').count()==0; espera(c)
+    c.get_by_role('button',name='Mis clientes').click(); ve(c,'Resumen general'); foto(c,'cliente-mis-clientes'); B(c,'Enviar SWIFT'); ve(c,'SWIFT: lo ve'); espera(f); ve(f,'La transferencia salió')
+    with f.expect_download() as d: B(f,'Descargar SWIFT')
+    d.value.save_as(T+'/s.pdf'); assert open(T+'/s.pdf','rb').read()==PDF+b'swift'; foto(f,'final-ficha'); ok('el cliente final descarga el SWIFT idéntico: '+d.value.suggested_filename)
+    # devolver, corregir, rechazar, pendientes, exportar
+    c.get_by_role('button',name='Nuevo pago').first.click(); c.set_input_files('input[type=file]:not([capture])',T+'/proforma.pdf'); c.fill('#monto','18450'); B(c,'Enviar pago'); ve(c,'OP-102')
+    a.get_by_role('button',name=re.compile('^Pendientes')).click(); espera(a); ve(a,'Te falta 1 cosa'); foto(a,'admin-pendientes'); B(a,'Revisar'); ve(a,'ya se usó en OP-101'); B(a,'Devolver'); a.fill('#m_t','Falta la proforma firmada'); B(a,'Devolver'); ve(a,'Esperando la corrección'); espera(c); c.get_by_text('OP-102').first.click(); ve(c,'Falta la proforma firmada'); B(c,'Subir otro documento'); c.set_input_files('input[type=file]:not([capture])',T+'/proforma.pdf'); c.fill('#monto','100'); B(c,'Enviar pago'); ve(c,'quedó en aprobación'); ok('devolver y corregir')
+    a.get_by_role('button',name='Pagos',exact=True).click(); espera(a); B(a,'Descargar')
+    with a.expect_download() as d: B(a,'Descargar Excel')
+    d.value.save_as(T+'/x.xlsx')
+    with a.expect_download() as d: B(a,'Descargar PDF')
+    d.value.save_as(T+'/x.pdf'); ok('Excel y PDF: '+d.value.suggested_filename)
+    # cuentas
+    a.get_by_role('button',name='Clientes',exact=True).click(); B(a,'Nuevo cliente'); a.fill('#k_n','Cliente Nuevo'); a.fill('#k_u','cliente.nuevo'); B(a,'Generar'); k=a.input_value('#k_c'); B(a,'Crear acceso'); ve(a,'Acceso creado'); foto(a,'admin-cuentas'); g=persona(); entrar(g,'cliente.nuevo',k); ve(g,'Elegí tu contraseña'); g.fill('#c_n','clave-propia-1'); g.fill('#c_r','clave-propia-1'); B(g,'Guardar contraseña'); ve(g,'Todavía no cargaste ningún pago'); ok('cliente nuevo: primer ingreso con clave propia')
+    B(a,'Suspender acceso'); ve(a,'Suspendido'); espera(g); ve(g,'Ingresá'); ok('suspender lo saca en el momento')
+    b.close()
+print('errores de consola:',[e for e in errs if '400' not in e and '401' not in e])

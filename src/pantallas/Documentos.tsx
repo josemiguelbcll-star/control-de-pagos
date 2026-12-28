@@ -1,0 +1,44 @@
+// Carta de pago y SWIFT de un pago aprobado. Se usa en la ficha (completo) y en Pendientes (breve).
+import { type ReactNode, useEffect, useState } from 'react'
+import { preparar, rpc, servidor, subir } from '../lib/api'
+import { hoy, momento } from '../lib/formato'
+import type { CartaDatos, Comparacion, Detalle, Pago } from '../lib/tipos'
+import { Archivo, CartaVista, Confirmar, DescargarCarta, Mal, useAccion, useApp } from '../ui'
+
+const Diferencias = ({ c }: { c?: Comparacion }) => <dl className="kv dif">{(c ?? []).map(x => <div key={x.campo}><dt>{x.campo}</dt><dd>{x.leido || 'No se pudo leer'}{!x.ok && <span className="s" style={{ display: 'block', fontWeight: 400 }}>Aprobado: {x.esperado}</span>}</dd><span className={'tag ' + (x.ok ? 's2' : 'h')}>{x.ok ? 'Coincide' : 'Distinto'}</span></div>)}</dl>
+
+function Subir({ p, tipo, children, enlace }: { p: Pago; tipo: 'swift' | 'carta'; children: ReactNode; enlace?: boolean }) {
+  const { yo } = useApp(), { ocupado, error, hacer } = useAccion()
+  const tomar = (f?: File) => f && hacer(async () => { const d = await subir(await preparar(f), yo.id), doc = await rpc<string>('adjuntar_documento', { p_id: p.id, p_tipo: tipo, p_documento: d }); await servidor('comprobante', { doc }) })
+  return <><label className={enlace ? 'alt' : 'up' + (ocupado ? ' off' : '')}>{ocupado ? 'Subiendo…' : children}<input type="file" disabled={ocupado} accept="image/*,.pdf,.docx,.txt" onChange={e => { tomar(e.target.files?.[0]); e.target.value = '' }} /></label><Mal>{error}</Mal></>
+}
+
+export function Carta({ p, d }: { p: Pago; d?: Detalle }) {
+  const { sociedades } = useApp(), activas = sociedades.filter(s => s.activa), [soc, setSoc] = useState(p.sociedad_id ?? ''), [f, setF] = useState(p.fecha_envio ?? hoy()), [vista, setVista] = useState<CartaDatos | null>(null), { ocupado, error, hacer } = useAccion()
+  const s = activas.some(x => x.id === soc) ? soc : activas[0]?.id ?? '', propia = d?.interno?.carta_propia, subida = p.carta_en, archivo = d?.documentos.find(x => x.tipo === 'carta')
+  useEffect(() => { if (!d || subida || propia || !s || !f) return; let v = true; rpc<CartaDatos>('previsualizar_carta', { p_id: p.id, p_sociedad: s, p_fecha: f }).then(c => v && setVista(c), () => {}); return () => { v = false } }, [d, subida, propia, s, f, p.id])
+  const publicar = (igual = false) => hacer(() => rpc('subir_carta', { p_id: p.id, p_sociedad: s, p_fecha: f, p_propia: !!propia, p_igual: igual }), 'Carta de pago subida al cliente')
+  if (subida) return <div className="slot"><h4>Carta de pago</h4><p>Tu cliente la ve desde el {momento(subida)}.</p>{d && <>{d.carta ? <><details><summary>Ver documento</summary><CartaVista c={d.carta} /></details><DescargarCarta c={d.carta} /></> : archivo && <Archivo d={archivo} codigo={p.codigo} />}<div><button className="sm" disabled={ocupado} onClick={() => hacer(() => rpc('quitar_carta', { p_id: p.id }), 'La carta ya no la ve el cliente')}>Quitársela al cliente</button></div></>}<Mal>{error}</Mal></div>
+  return <div className="slot"><h4>Carta de pago</h4>
+    {propia && propia.estado !== 'coincide' ? propia.estado === 'leyendo' ? <p>Leyendo tu carta y comparándola con lo aprobado…</p> : <><div className="alert block"><strong>{propia.estado === 'error' ? 'No se pudo leer la carta que subiste' : 'La carta que subiste no coincide con lo aprobado'}</strong>Tu cliente no la ve.</div><Diferencias c={propia.comparacion} />{archivo && <Archivo d={archivo} codigo={p.codigo} />}<div className="row"><button onClick={() => hacer(() => rpc('descartar_carta', { p_id: p.id }))}>Descartar</button><button disabled={ocupado} onClick={() => publicar(true)}>Subir igual</button></div></>
+    : <><p><strong style={{ fontWeight: 600 }}>Lista, sin subir.</strong> Tu cliente todavía no la ve.</p>
+      <div><label htmlFor={'s_' + p.id}>Sociedad que paga</label><select id={'s_' + p.id} value={s} onChange={e => setSoc(e.target.value)}>{activas.map(x => <option key={x.id} value={x.id}>{x.nombre}{x.cuenta && ` (${x.cuenta})`}</option>)}</select></div>
+      {!activas.length && <p className="bad">Primero cargá la sociedad que paga en Pendientes, en "Tus sociedades y cuentas".</p>}
+      <button className="go full" disabled={ocupado || !s || !f} onClick={() => publicar()}>Subir al cliente</button>
+      {d && <>{propia ? <><p className="s">Vas a subir tu propio archivo. Coincide con lo aprobado.</p>{archivo && <Archivo d={archivo} codigo={p.codigo} />}<button onClick={() => hacer(() => rpc('descartar_carta', { p_id: p.id }))}>Volver a la carta generada</button></>
+        : <><div><label htmlFor="c_f">Fecha de envío prevista</label><input type="date" id="c_f" value={f} onChange={e => setF(e.target.value)} /></div>{vista && <CartaVista c={vista} />}<Subir p={p} tipo="carta" enlace>O usar un archivo propio</Subir></>}</>}</>}
+    <Mal>{error}</Mal></div>
+}
+
+export function Swift({ p, d }: { p: Pago; d?: Detalle }) {
+  const { ir } = useApp(), [seguro, setSeguro] = useState(false), { ocupado, error, hacer } = useAccion(), e = d?.interno?.swift_estado ?? p.swift_estado, doc = d?.documentos.find(x => x.tipo === 'swift'), trabado = d?.interno?.swift_demorado
+  if (p.estado === 'cerrada') return <div className="slot"><h4>SWIFT</h4><p>Subido el {momento(p.swift_en!)}. {e === 'coincide' ? 'Coincide con lo aprobado' : 'Lo aceptaste después de revisarlo'} y tu cliente ya lo ve.{p.final_id && (p.ver_swift ? ` ${p.final} también lo ve.` : ` ${p.final} todavía no: tu cliente se lo tiene que enviar.`)}</p>{doc && <Archivo d={doc} codigo={p.codigo} />}</div>
+  if (e === 'leyendo' && !trabado) return <div className="slot"><h4>SWIFT</h4><p>Leyendo el SWIFT y comparándolo con lo aprobado…</p></div>
+  const malo = p.estado === 'incidente' || e === 'error' || trabado
+  return <div className="slot"><h4>SWIFT</h4>
+    {p.estado === 'incidente' ? <div className="alert big">No coincide con lo aprobado. Contactá al banco ahora para frenar el giro o pedir la devolución.</div> : malo && <div className="alert">No se pudo leer el SWIFT. Subí el PDF o una foto más clara, o revisalo a mano.</div>}
+    {malo && !d && <button onClick={() => ir('operaciones/' + p.id)}>{p.estado === 'incidente' ? 'Ver diferencias' : 'Revisar'}</button>}
+    {malo && d && <><Diferencias c={d.interno?.swift?.comparacion} />{doc && <Archivo d={doc} codigo={p.codigo} />}<p>Mientras tanto no lo ven tu cliente ni su cliente final.</p>
+      {seguro ? <Confirmar titulo={p.estado === 'incidente' ? '¿Usar este SWIFT aunque tenga diferencias?' : '¿Usar este SWIFT sin comparar?'} si="Sí, usarlo" ocupado={ocupado} alNo={() => setSeguro(false)} alSi={() => hacer(() => rpc('aceptar_swift', { p_id: p.id }), 'Operación terminada')}><span>Hacelo solo si revisaste el documento y corresponde a este pago. La operación termina y tu cliente lo ve.</span></Confirmar> : <button onClick={() => setSeguro(true)}>Usar igual</button>}</>}
+    <Subir p={p} tipo="swift">{malo ? 'Subir otro SWIFT' : 'Subir SWIFT'}</Subir><Mal>{error}</Mal></div>
+}

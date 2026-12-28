@@ -1,0 +1,15 @@
+project_id = "control-de-pagos"
+
+[api]
+schemas = ["public"]
+
+[auth]
+enable_signup = false
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+# La función valida la sesión por su cuenta en la base: el ingreso se llama antes de tener sesión.
+[functions.servidor]
+verify_jwt = false

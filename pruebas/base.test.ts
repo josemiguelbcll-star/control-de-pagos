@@ -1,0 +1,164 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { crearBase, LECTURA, SWIFT } from './base'
+
+type B = Awaited<ReturnType<typeof crearBase>>
+let x: B
+beforeEach(async () => { x = await crearBase() }, 60000)
+
+const enviar = async (sub: string, monto = 5535, extra = {}) => (await x.como(sub)('enviar_pago', { p_monto: monto, p_moneda: 'USD', p_documentos: [await x.archivo(sub)], ...extra })).id as string
+const leer = async (id: string, l: object = LECTURA) => { const t = await x.srv('srv_tomar_lectura', { p_id: id }); return x.srv('srv_guardar_lectura', { p_id: id, p_inicio: t.inicio, p_lectura: l, p_dudas: [] }) }
+const ver = (sub: string, id: string) => x.como(sub)('ver_pago', { p_id: id })
+const aprobar = async (id: string) => x.como(x.admin)('aprobar_pago', { p_id: id, p_version: (await ver(x.admin, id)).version, p_advertencias: ['Primera vez'] })
+const soc = async () => (await x.como(x.admin)('listar_sociedades'))[0].id
+const carta = async (id: string) => x.como(x.admin)('subir_carta', { p_id: id, p_sociedad: await soc(), p_fecha: '2027-01-04' })
+const swift = async (id: string, l: object | null = SWIFT, e: string | null = null) => { const d = await x.como(x.admin)('adjuntar_documento', { p_id: id, p_tipo: 'swift', p_documento: await x.archivo(x.admin, 'swift.pdf') }); return x.srv('srv_guardar_comprobante', { p_doc: d, p_lectura: l, p_error: e }) }
+const no = (p: Promise<unknown>, m?: RegExp) => m ? expect(p).rejects.toThrow(m) : expect(p).rejects.toThrow()
+
+describe('aislamiento', () => {
+  it('cada uno ve solo lo suyo', async () => {
+    const p1 = await enviar(x.a), p2 = await enviar(x.b), p3 = await enviar(x.f)
+    const ids = async (s: string) => (await x.como(s)('listar_pagos')).map((p: any) => p.id).sort()
+    expect(await ids(x.a)).toEqual([p1, p3].sort()); expect(await ids(x.b)).toEqual([p2]); expect(await ids(x.f)).toEqual([p3])
+    expect(await ids(x.admin)).toEqual([p1, p2].sort()) // el del cliente final todavía no fue enviado
+    await no(ver(x.b, p1), /No encontramos/); await no(ver(x.f, p1), /No encontramos/); await no(ver(x.admin, p3), /No encontramos/)
+    await no(x.como(x.b)('eliminar_pago', { p_id: p1 }), /No encontramos/)
+    await no(x.como(x.b)('cambiar_monto', { p_id: p1, p_monto: 1, p_moneda: 'USD' }), /No encontramos/)
+  })
+  it('las tablas no se leen ni se escriben directo, y las funciones del servidor no se llaman desde el navegador', async () => {
+    for (const q of ['select * from app.pagos', 'select * from app.internos', 'update app.pagos set monto = 1', 'select app.falla(\'x\')'])
+      await no(x.db.transaction(async t => { await t.exec('set local role authenticated'); await t.query(q) }), /permission denied/)
+    await no(x.como(x.a)('srv_guardar_comprobante', { p_doc: x.a, p_lectura: {}, p_error: null }), /permission denied/)
+    await no(x.db.transaction(async t => { await t.exec('set local role anon'); await t.query('select public.listar_pagos()') }), /permission denied/)
+  })
+  it('el cliente no recibe advertencias, KYC, tipo de titular ni notas internas', async () => {
+    const id = await enviar(x.a); await leer(id, { ...LECTURA, holderType: 'persona' }); await x.srv('srv_kyc_guardar', { p_nombre: LECTURA.beneficiary, p_ficha: { nivel: 'riesgo' } }); await aprobar(id)
+    const t = JSON.stringify([await ver(x.a, id), await x.como(x.a)('listar_pagos')])
+    expect(t).not.toMatch(/interno":\{|kyc|riesgo|holderType|titular|persona|advertencias|Primera vez/)
+    expect(JSON.stringify(await ver(x.admin, id))).toMatch(/riesgo/)
+  })
+  it('un cliente no puede hacer lo del administrador', async () => {
+    const id = await enviar(x.a); await leer(id)
+    for (const [f, a] of [['aprobar_pago', { p_version: 1 }], ['rechazar_pago', {}], ['devolver_pago', { p_mensaje: 'hola que tal' }], ['modificar_pago', { p_monto: 1, p_moneda: 'USD', p_datos: {} }], ['aceptar_swift', {}], ['marcar_copiado', {}], ['restaurar_pago', {}]] as const)
+      await no(x.como(x.a)(f, { p_id: id, ...a }), /permiso/)
+    await no(x.como(x.a)('exportar_pagos', { p_ids: [id] }), /permiso/); await no(x.como(x.a)('listar_sociedades'), /permiso/); await no(x.como(x.f)('listar_cuentas'), /permiso/)
+  })
+})
+
+describe('sesión', () => {
+  it('el administrador necesita segundo factor', async () => { await no(x.como(x.admin, 'aal1')('listar_pagos'), /segundo_factor/); expect((await x.como(x.admin, 'aal1')('yo')).segundo_factor).toBe(true) })
+  it('suspender corta en el momento, también a los clientes finales', async () => {
+    await x.como(x.admin)('cambiar_acceso', { p_id: x.a, p_accion: 'suspender' })
+    await no(x.como(x.a)('listar_pagos'), /sesion_vencida/); await no(x.como(x.f)('listar_pagos'), /sesion_vencida/); await no(x.como(x.f)('yo'), /sesion_vencida/)
+    await x.como(x.admin)('cambiar_acceso', { p_id: x.a, p_accion: 'reactivar' }); await x.como(x.f)('listar_pagos')
+    await x.como(x.admin)('cambiar_acceso', { p_id: x.a, p_accion: 'quitar_cuentas' }); await no(x.como(x.f)('listar_pagos'), /sesion_vencida/)
+  })
+  it('cambiar la clave invalida las sesiones anteriores y obliga a elegir una propia', async () => {
+    const viejo = Math.floor(Date.now() / 1000) - 60
+    await no(x.como(x.a, 'aal1', viejo)('listar_pagos'), /sesion_vencida/)
+    await x.srv('srv_clave_cambiada', { p_id: x.a, p_quien: x.admin, p_debe: true }); await no(x.como(x.a)('listar_pagos'), /cambiar_clave/); expect((await x.como(x.a)('yo')).debe_cambiar).toBe(true)
+  })
+  it('bloquea al quinto intento y lo libera el administrador', async () => {
+    for (let i = 0; i < 5; i++) expect(await x.srv('srv_ingreso', { p_usuario: 'Importadora ' })).toBeTruthy()
+    expect(await x.srv('srv_ingreso', { p_usuario: 'importadora' })).toBeNull(); expect(await x.srv('srv_ingreso', { p_usuario: 'no-existe' })).toBeNull()
+    await x.como(x.admin)('cambiar_acceso', { p_id: x.a, p_accion: 'desbloquear' }); expect(await x.srv('srv_ingreso', { p_usuario: 'importadora' })).toBeTruthy()
+    expect(await x.srv('srv_ingreso_ok', { p_id: x.a })).toBe(true); expect((await x.como(x.admin)('listar_cuentas')).find((c: any) => c.id === x.a).bloqueado).toBe(false)
+  })
+  it('al administrador lo bloquea solo 15 minutos', async () => {
+    for (let i = 0; i < 5; i++) expect(await x.srv('srv_ingreso', { p_usuario: 'admin' })).toBeTruthy()
+    expect(await x.srv('srv_ingreso', { p_usuario: 'admin' })).toBeNull(); await x.db.query(`update app.perfiles set bloqueado_hasta = now() - interval '1 second' where rol = 'admin'`); expect(await x.srv('srv_ingreso', { p_usuario: 'admin' })).toBeTruthy()
+  })
+  it('las cuentas las maneja quien corresponde', async () => {
+    await no(x.como(x.b)('autorizar_cuenta', { p_accion: 'crear', p_usuario: 'nuevo.uno', p_nombre: 'Nuevo' }), /permiso/)
+    await no(x.como(x.a)('autorizar_cuenta', { p_accion: 'clave', p_id: x.b }), /No encontramos/); await no(x.como(x.a)('autorizar_cuenta', { p_accion: 'clave', p_id: x.admin }), /No encontramos/)
+    expect((await x.como(x.a)('autorizar_cuenta', { p_accion: 'clave', p_id: x.f })).usuario).toBe('ferreteria')
+    await no(x.como(x.a)('cambiar_acceso', { p_id: x.f, p_accion: 'permitir_cuentas' }), /inválida/); await no(x.como(x.admin)('autorizar_cuenta', { p_accion: 'crear', p_usuario: 'importadora', p_nombre: 'Otra' }), /ya existe/)
+    await no(x.nuevo(null, 'Otro', 'otro.admin'), /Ya existe/)
+  })
+})
+
+describe('aprobación', () => {
+  it('no aprueba con datos faltantes o inválidos', async () => {
+    const id = await enviar(x.a); await no(aprobar(id), /Falta el beneficiario/)
+    await leer(id, { ...LECTURA, swift: '' }); await no(aprobar(id), /Falta el SWIFT/)
+    const m = (d: object) => x.como(x.admin)('modificar_pago', { p_id: id, p_monto: 5535, p_moneda: 'USD', p_datos: { ...LECTURA, ...d } })
+    await m({ swift: 'EXMP' }); await no(aprobar(id), /8 u 11/); await m({ account: 'ES91 2100 0418 4502 0005 1333' }); await no(aprobar(id), /dígito verificador/)
+    await m({ account: 'ES91 2100 0418 4502 0005 1332', swift: 'EXMPESMM' }); await aprobar(id); expect((await ver(x.a, id)).estado).toBe('aprobada')
+  })
+  it('no aprueba si el cliente cambió el monto mientras se miraba', async () => {
+    const id = await enviar(x.a); await leer(id); const v = (await ver(x.admin, id)).version
+    await x.como(x.a)('cambiar_monto', { p_id: id, p_monto: 55350, p_moneda: 'USD' })
+    await no(x.como(x.admin)('aprobar_pago', { p_id: id, p_version: v }), /cambió mientras/)
+  })
+  it('una vez aprobado, el cliente no lo edita ni lo elimina; si lo modifica el administrador, vuelve a revisión', async () => {
+    const id = await enviar(x.a); await leer(id); await aprobar(id)
+    await no(x.como(x.a)('cambiar_monto', { p_id: id, p_monto: 1, p_moneda: 'USD' }), /ya no se puede/); await no(x.como(x.a)('eliminar_pago', { p_id: id }), /ya fue aprobado/)
+    await x.como(x.admin)('modificar_pago', { p_id: id, p_monto: 5536, p_moneda: 'USD', p_datos: LECTURA }); expect((await ver(x.admin, id)).estado).toBe('en_revision'); await no(carta(id), /cambió de estado/)
+    await aprobar(id); await carta(id); await no(x.como(x.admin)('modificar_pago', { p_id: id, p_monto: 1, p_moneda: 'USD', p_datos: LECTURA }), /ya no se puede modificar/)
+  })
+  it('una lectura vieja no pisa un archivo reemplazado', async () => {
+    const id = await enviar(x.a), t = await x.srv('srv_tomar_lectura', { p_id: id }); expect(await x.srv('srv_tomar_lectura', { p_id: id })).toBeNull()
+    await x.como(x.admin)('devolver_pago', { p_id: id, p_mensaje: 'Falta la proforma' }); await x.como(x.a)('enviar_pago', { p_monto: 100, p_moneda: 'USD', p_documentos: [await x.archivo(x.a)], p_reemplaza: id })
+    expect(await x.srv('srv_guardar_lectura', { p_id: id, p_inicio: t.inicio, p_lectura: LECTURA, p_dudas: [] })).toBe(false); expect((await ver(x.admin, id)).beneficiario).toBe('')
+  })
+  it('detecta duplicados, saldo, cuenta cambiada y archivo repetido', async () => {
+    const h = 'a'.repeat(64), p1 = await enviar(x.a, 5535, { p_documentos: [await x.archivo(x.a, 'p.pdf', h)] }); await leer(p1); await aprobar(p1); await carta(p1)
+    const p2 = await enviar(x.b, 5535, { p_documentos: [await x.archivo(x.b, 'p.pdf', h)] }); await leer(p2, { ...LECTURA, account: '999' })
+    const a = (await ver(x.admin, p2)).interno.antecedentes; expect(a).toMatchObject({ pagos_previos: 1, misma_cuenta: 0, pagado: 5535, duplicados: ['OP-101'], mismo_archivo: ['OP-101'] })
+  })
+  it('no se adjunta un archivo ajeno ni inexistente', async () => {
+    const d = await x.archivo(x.b); await no(x.como(x.a)('enviar_pago', { p_monto: 1, p_moneda: 'USD', p_documentos: [d] }), /no terminó/)
+    await no(x.como(x.a)('enviar_pago', { p_monto: 1, p_moneda: 'USD', p_documentos: [{ ruta: x.a + '/x/y.pdf' }] }), /no terminó/); await no(x.como(x.a)('enviar_pago', { p_monto: 1, p_moneda: 'USD', p_documentos: [] }), /entre 1 y 5/)
+    await no(x.como(x.a)('enviar_pago', { p_monto: 0, p_moneda: 'USD', p_documentos: [await x.archivo(x.a)] }), /monto/)
+  })
+})
+
+describe('carta y SWIFT', () => {
+  const listo = async (sub = x.a) => { const id = await enviar(sub); if (sub === x.f) await x.como(x.a)('enviar_a_aprobacion', { p_id: id }); await leer(id); await aprobar(id); return id }
+  it('la carta sale con los datos aprobados y el cliente la ve recién al subirla', async () => {
+    const id = await listo(); expect((await ver(x.a, id)).carta).toBeNull(); await carta(id); const c = (await ver(x.a, id)).carta
+    expect(c.secciones[0].filas).toEqual([['Cuenta', 'EMPRESA UNO LLC - Checking - *00'], ['Tipo de transferencia bancaria', 'USD international wire'], ['Fecha de envío', '01/04/2027'], ['Cantidad', '5,535.00'], ['Moneda', 'USD'], ['Estado', 'Programada']])
+    expect(c.secciones[1].filas.find((f: string[]) => f[0].startsWith('Cuenta'))[1]).toBe('3901 0000 1234 5678 901')
+    await x.como(x.admin)('quitar_carta', { p_id: id }); expect(await ver(x.a, id)).toMatchObject({ estado: 'aprobada', carta: null }); expect(JSON.stringify(await x.como(x.a)('listar_novedades'))).not.toMatch(/ver la carta/)
+  })
+  it('cierra solo si coincide todo', async () => { const id = await listo(); await carta(id); expect(await swift(id)).toBe('coincide'); expect((await ver(x.a, id)).estado).toBe('cerrada') })
+  it.each([['un dígito de la cuenta', { account: '3901000012345678902' }], ['el monto', { amount: 5535.01 }], ['la moneda', { currency: 'EUR' }], ['el beneficiario', { beneficiary: 'Otra Empresa Ltd' }], ['el banco', { swift: 'EXMPCNBJ' }], ['una cuenta sin leer', { account: '' }]])('frena si difiere %s', async (_n, d) => {
+    const id = await listo(); await carta(id); expect(await swift(id, { ...SWIFT, ...d })).toBe('difiere')
+    expect((await ver(x.admin, id)).estado).toBe('incidente'); const c = await ver(x.a, id); expect(c.estado).toBe('carta'); expect(c.documentos.some((q: any) => q.tipo === 'swift')).toBe(false)
+  })
+  it('un SWIFT ilegible no cierra; el administrador puede aceptarlo y queda registrado', async () => {
+    const id = await listo(); await no(x.como(x.admin)('aceptar_swift', { p_id: id }), /Primero subí/); expect(await swift(id, null, 'ilegible')).toBe('error'); expect((await ver(x.admin, id)).estado).toBe('aprobada')
+    await x.como(x.admin)('aceptar_swift', { p_id: id }); expect((await ver(x.a, id)).estado).toBe('cerrada'); expect(JSON.stringify((await ver(x.admin, id)).historial)).toMatch(/revisado a mano/); expect(JSON.stringify((await ver(x.a, id)).historial)).not.toMatch(/a mano/)
+  })
+  it('el cliente final no se entera del SWIFT hasta que su cliente se lo envía, y el archivo tampoco se abre', async () => {
+    const id = await listo(x.f); await carta(id); await swift(id); const ruta = (await ver(x.admin, id)).documentos.find((d: any) => d.tipo === 'swift').ruta
+    let v = await ver(x.f, id); expect(v).toMatchObject({ estado: 'carta', swift_en: null }); expect(JSON.stringify([v, await x.como(x.f)('listar_novedades')])).not.toMatch(/swift\.pdf|el SWIFT|ver_swift|hay_swift/)
+    expect(await x.ve(x.f, ruta)).toBe(false); expect(await x.ve(x.b, ruta)).toBe(false); expect(await x.ve(x.a, ruta)).toBe(true)
+    await x.como(x.a)('mostrar_al_final', { p_id: id, p_que: 'swift', p_si: true }); v = await ver(x.f, id); expect(v.estado).toBe('cerrada'); expect(await x.ve(x.f, ruta)).toBe(true)
+    await x.como(x.a)('mostrar_al_final', { p_id: id, p_que: 'swift', p_si: false }); expect(await x.ve(x.f, ruta)).toBe(false); expect(JSON.stringify(await x.como(x.f)('listar_novedades'))).not.toMatch(/ver el SWIFT/)
+    await x.como(x.a)('mostrar_al_final', { p_id: id, p_que: 'carta', p_si: false }); expect(await ver(x.f, id)).toMatchObject({ estado: 'aprobada', carta: null, carta_en: null })
+  })
+  it('ninguna función de permiso devuelve null', async () => {
+    const q = async (e: string) => (await x.db.query<any>(`select ${e} as r from app.perfiles y, app.perfiles c`)).rows.map(r => r.r)
+    await enviar(x.a); await enviar(x.f); expect(await q('app.gestiona(y, c)')).not.toContain(null)
+    for (const f of ['alcanza', 'carta_visible', 'swift_visible']) expect((await x.db.query<any>(`select app.${f}(y, p) as r from app.perfiles y, app.pagos p`)).rows.map(r => r.r)).not.toContain(null)
+  })
+  it('una carta propia que no coincide no llega al cliente sin confirmación', async () => {
+    const id = await listo(), d = await x.como(x.admin)('adjuntar_documento', { p_id: id, p_tipo: 'carta', p_documento: await x.archivo(x.admin, 'carta.pdf') }), s = await soc(), sub = (p: object) => x.como(x.admin)('subir_carta', { p_id: id, p_sociedad: s, p_fecha: '2027-01-04', p_propia: true, ...p })
+    await no(sub({}), /leyendo/); await x.srv('srv_guardar_comprobante', { p_doc: d, p_lectura: { ...SWIFT, amount: 1 }, p_error: null }); await no(sub({}), /no coincide/); expect((await ver(x.a, id)).documentos).toHaveLength(1)
+    await sub({ p_igual: true }); expect((await ver(x.a, id)).documentos.map((q: any) => q.tipo)).toContain('carta')
+  })
+})
+
+describe('registro', () => {
+  it('el historial no se edita ni se borra', async () => { await enviar(x.a); await no(x.db.query('update app.historial set accion = 1::text'), /no se puede/); await no(x.db.query('delete from app.historial'), /no se puede/) })
+  it('eliminar manda a eliminadas, y solo el administrador restaura', async () => {
+    const id = await enviar(x.a); await x.como(x.a)('eliminar_pago', { p_id: id }); await no(ver(x.a, id), /No encontramos/); expect((await ver(x.admin, id)).eliminado_por).toBe('Importadora Prueba')
+    await no(aprobar(id), /eliminado/); await x.como(x.admin)('restaurar_pago', { p_id: id }); expect((await ver(x.a, id)).estado).toBe('en_revision')
+  })
+  it('las novedades llegan a quien corresponde y se marcan leídas de a una persona', async () => {
+    const id = await enviar(x.f), t = async (s: string) => (await x.como(s)('listar_novedades')).filter((n: any) => !n.leida).map((n: any) => n.titulo)
+    expect(await t(x.a)).toEqual(['Ferretería Prueba cargó un pago']); expect(await t(x.admin)).toEqual([]); await x.como(x.a)('enviar_a_aprobacion', { p_id: id }); expect(await t(x.admin)).toEqual(['Nuevo pago de Importadora Prueba'])
+    await x.como(x.a)('leer_novedades'); expect(await t(x.a)).toEqual([]); expect(await t(x.admin)).toHaveLength(1); expect(await t(x.b)).toEqual([])
+  })
+  it('solo se exportan pagos aprobados', async () => { const p1 = await enviar(x.a), p2 = await enviar(x.a, 7); await leer(p1); await aprobar(p1); expect((await x.como(x.admin)('exportar_pagos', { p_ids: [p1, p2] })).map((p: any) => p.id)).toEqual([p1]) })
+})
