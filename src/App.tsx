@@ -21,7 +21,7 @@ export function App() {
   const [yo, setYo] = useState<Yo | null | undefined>(undefined), [error, setError] = useState('')
   const ver = useCallback(async () => {
     setError(''); const { data } = await sb.auth.getSession(); if (!data.session) return setYo(null)
-    try { setYo(await rpc<Yo>('yo')) } catch (e: any) { if (yoRef.current === undefined) setError(e.message) }
+    try { const n = await rpc<Yo>('yo'); setYo(a => JSON.stringify(a) === JSON.stringify(n) ? a : n) } catch (e: any) { if (yoRef.current === undefined) setError(e.message) }
   }, [])
   const yoRef = useRef(yo); yoRef.current = yo
   const salir = useCallback(async () => { await sb.auth.signOut({ scope: 'local' }).catch(() => {}); location.hash = ''; setYo(null) }, [])
@@ -49,7 +49,7 @@ function Adentro({ yo, salir, verYo }: { yo: Yo; salir: () => void; verYo: () =>
     } catch (e: any) { setError(e.message) }
     setCargando(false)
   }, [yo.rol, admin])
-  useEffect(() => { refrescar(); const t = setInterval(() => document.visibilityState === 'visible' && refrescar(), 25000), f = () => document.visibilityState === 'visible' && refrescar(); document.addEventListener('visibilitychange', f); return () => { clearInterval(t); document.removeEventListener('visibilitychange', f) } }, [refrescar])
+  useEffect(() => { refrescar(); const f = () => { if (document.visibilityState === 'visible') { refrescar(); verYo() } }, t = setInterval(f, 25000); document.addEventListener('visibilitychange', f); return () => { clearInterval(t); document.removeEventListener('visibilitychange', f) } }, [refrescar, verYo])
   useEffect(() => { const f = () => { setRuta(partes()); scrollTo(0, 0) }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
   const ir = useCallback((r: string) => { location.hash = '/' + r }, []), avisar = useCallback((t: string) => { setAviso(t); clearTimeout(reloj.current); reloj.current = window.setTimeout(() => setAviso(''), 2800) }, [])
   const ponerFiltros = useCallback((f: Partial<Filtros>) => setFiltros(a => { const n = { ...a, ...f }; if (n.periodo === 'rango' && !n.desde && f.periodo) { n.desde = hoy().slice(0, 8) + '01'; n.hasta = hoy() } return n }), [])

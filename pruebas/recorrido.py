@@ -50,7 +50,7 @@ with sync_playwright() as p:
     with a.expect_download() as d: B(a,'Descargar PDF')
     d.value.save_as(T+'/x.pdf'); ok('Excel y PDF: '+d.value.suggested_filename)
     # cuentas
-    a.get_by_role('button',name='Clientes',exact=True).click(); B(a,'Nuevo cliente'); a.fill('#k_n','Cliente Nuevo'); a.fill('#k_u','cliente.nuevo'); B(a,'Generar'); k=a.input_value('#k_c'); B(a,'Crear acceso'); ve(a,'Acceso creado'); foto(a,'admin-cuentas'); g=persona(); entrar(g,'cliente.nuevo',k); ve(g,'Elegí tu contraseña'); g.fill('#c_n','clave-propia-1'); g.fill('#c_r','clave-propia-1'); B(g,'Guardar contraseña'); ve(g,'Todavía no cargaste ningún pago'); ok('cliente nuevo: primer ingreso con clave propia')
+    a.get_by_role('button',name='Clientes',exact=True).click(); B(a,'Nuevo cliente'); a.fill('#k_n','Cliente Nuevo'); a.fill('#k_u','cliente.nuevo'); B(a,'Generar'); k=a.input_value('#k_c'); a.get_by_label('Puede sumar a sus propios clientes finales').check(); B(a,'Crear acceso'); ve(a,'Acceso creado'); foto(a,'admin-cuentas'); g=persona(); entrar(g,'cliente.nuevo',k); ve(g,'Elegí tu contraseña'); g.fill('#c_n','clave-propia-1'); g.fill('#c_r','clave-propia-1'); B(g,'Guardar contraseña'); ve(g,'Todavía no cargaste ningún pago'); g.get_by_role('button',name='Mis clientes',exact=True).click(); foto(g,'cliente-nuevo-clientes'); ve(a,'Quitar permiso'); ok('cliente nuevo: primer ingreso con clave propia')
     B(a,'Suspender acceso'); ve(a,'Suspendido'); espera(g); ve(g,'Ingresá'); ok('suspender lo saca en el momento')
     b.close()
 print('errores de consola:',[e for e in errs if '400' not in e and '401' not in e])
