@@ -162,3 +162,20 @@ describe('registro', () => {
   })
   it('solo se exportan pagos aprobados', async () => { const p1 = await enviar(x.a), p2 = await enviar(x.a, 7); await leer(p1); await aprobar(p1); expect((await x.como(x.admin)('exportar_pagos', { p_ids: [p1, p2] })).map((p: any) => p.id)).toEqual([p1]) })
 })
+
+describe('cuenta que paga', () => {
+  it('con una sola se usa esa; con varias la elige el administrador, y con la carta subida no se cambia', async () => {
+    const x = await crearBase(), ad = x.como(x.admin), cl = x.como(x.a), D = { beneficiary: 'Prueba GmbH', holderType: 'empresa', account: 'DE89370400440532013000', swift: 'DEUTDEFF' }
+    const aprobado = async () => { const { id } = await cl('enviar_pago', { p_monto: 10, p_moneda: 'USD', p_documentos: [await x.archivo(x.a)] }); await ad('modificar_pago', { p_id: id, p_monto: 10, p_moneda: 'USD', p_datos: D }); await ad('aprobar_pago', { p_id: id, p_version: (await ad('ver_pago', { p_id: id })).version }); return id }
+    const uno = (await ad('listar_sociedades'))[0].id, p1 = await aprobado()
+    expect((await ad('ver_pago', { p_id: p1 })).sociedad_id).toBe(uno)
+    const dos = await ad('guardar_sociedad', { p_id: null, p_nombre: 'EMPRESA DOS LLC', p_cuenta: '' }), p2 = await aprobado()
+    expect((await ad('ver_pago', { p_id: p2 })).sociedad_id).toBeNull()
+    await expect(cl('elegir_sociedad', { p_id: p2, p_sociedad: dos })).rejects.toThrow(/permiso/)
+    await ad('elegir_sociedad', { p_id: p2, p_sociedad: dos })
+    expect((await ad('ver_pago', { p_id: p2 })).sociedad_id).toBe(dos)
+    expect(JSON.stringify(await cl('ver_pago', { p_id: p2 }))).not.toContain('EMPRESA DOS')
+    await ad('subir_carta', { p_id: p2, p_sociedad: dos, p_fecha: '2027-01-04' })
+    await expect(ad('elegir_sociedad', { p_id: p2, p_sociedad: uno })).rejects.toThrow(/cambió de estado/)
+  })
+})

@@ -29,6 +29,10 @@ with sync_playwright() as p:
     # el cliente cambia el monto mientras el admin mira
     a.get_by_role('button',name='Aprobar',exact=True).click(); B(c,'Editar monto'); c.fill('#e_m','5536'); B(c,'Guardar monto'); ve(c,'Monto actualizado'); a.get_by_role('button',name='Sí, aprobar').click(); ve(a,'El pago cambió mientras lo mirabas'); ok('no aprueba si el monto cambió mientras miraba')
     ve(a,'Antes').__class__ if False else None; ve(a,'USD 5.536,00'); a.get_by_role('button',name='Aprobar',exact=True).click(); a.get_by_role('button',name='Sí, aprobar').click(); ve(a,'Lista, sin subir'); foto(a,'admin-aprobado'); ok('aprueba con advertencias a la vista')
+    # sin cuenta elegida no se copia ni se sube; se puede cargar una nueva ahí mismo
+    B(a,'Copiar para el operador'); ve(a,'Primero elegí la cuenta que paga'); assert a.get_by_role('button',name='Subir al cliente',exact=True).is_disabled()
+    a.get_by_text('Agregar o cambiar cuentas').click(); B(a,'Agregar cuenta'); a.fill('#sn_nueva','EMPRESA TRES LLC'); a.fill('#sc_nueva','Checking - *33'); B(a,'Guardar'); ve(a,'EMPRESA TRES LLC - Checking - *33'); foto(a,'admin-cuenta-nueva')
+    a.get_by_label('Cuenta que paga').select_option(label='EMPRESA UNO LLC (Checking - *00)'); ve(a,'EMPRESA UNO LLC - Checking - *00'); a.reload(); ve(a,'EMPRESA UNO LLC - Checking - *00'); ok('elige y agrega la cuenta que paga desde la operación')
     B(a,'Copiar para el operador'); ve(a,'Ya los copiaste'); t=a.evaluate('navigator.clipboard.readText()'); assert 'MONTO: USD 5,536.00' in t and 'Pagar desde: EMPRESA UNO' in t,t; ok('copia los datos para el operador')
     espera(c); ve(c,'La carta de pago todavía no está subida'); B(a,'Subir al cliente'); ve(a,'Tu cliente la ve desde'); espera(c); ve(c,'La carta de pago ya está')
     with c.expect_download() as d: B(c,'Descargar carta de pago')
