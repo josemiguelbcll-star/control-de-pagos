@@ -35,6 +35,7 @@ header h1{font-size:18px;display:flex;align-items:center;gap:10px;white-space:no
 #who .pop{position:absolute;right:0;top:50px;z-index:9;width:250px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;gap:10px;box-shadow:0 14px 34px #03191c40}
 #who{display:flex;gap:6px;align-items:center}.bell{border:0;background:none;color:#fff;padding:0;width:44px;position:relative;display:grid;place-items:center;border-radius:50%}.bell svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.bell[aria-pressed=true],.bell:hover{background:#ffffff1f}.bell b{position:absolute;top:2px;right:0;background:#ffc9bd;color:#4a0f19;border-radius:9px;padding:0 6px;font-size:12px;line-height:18px}
 .one.nw{max-width:760px}.nl{padding:0;overflow:hidden}.nl button{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:4px 12px;width:100%;text-align:left;border:0;border-top:1px solid var(--line);border-radius:0;padding:14px 16px;font-weight:400;align-items:start}.nl button:first-child{border-top:0}.nl i{width:10px;height:10px;border-radius:50%;margin-top:7px}.nl .un i{background:var(--hot)}.nl .un strong{font-weight:700}.nl strong{font-weight:400;display:block}.nl span>span{display:block;font-size:15px;overflow-wrap:anywhere}.nl small{display:block}.nl time{font-size:13px;color:var(--soft);white-space:nowrap;padding-top:2px}.nl .un{background:var(--well)}.nl :focus-visible{outline-offset:-3px}.nl button{position:relative}.nl .vh{position:absolute;right:20px;top:20px;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.gira svg{animation:girar .8s linear infinite}@keyframes girar{to{transform:rotate(360deg)}}
 main{padding-block:0 56px}
 
 /* resumen: el dinero por etapa */
@@ -143,7 +144,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var
 
 @media(max-width:760px){
 :root{--foot:calc(66px + env(safe-area-inset-bottom,0px))}body:not(:has(#menu button)){--foot:0px}
-header .wrap{min-height:56px}#who .nm{display:none}
+header .wrap{min-height:56px;gap:8px}#who{gap:2px}#who .nm{display:none}
 #menu{position:fixed;inset:auto 0 0;z-index:15;background:var(--card);border-top:1px solid var(--line);padding:4px 8px env(safe-area-inset-bottom,0px);height:var(--foot);display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}#menu:empty{display:none}
 #menu button{color:var(--soft);flex-direction:column;justify-content:center;gap:3px;font-size:12px;padding:0 4px;position:relative;box-shadow:none}#menu button[aria-pressed=true]{color:var(--btn);box-shadow:none}#menu svg{display:block;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}#menu b{position:absolute;top:2px;left:calc(50% + 6px);margin:0;padding:0 6px;background:var(--hot);color:#fff}
 html{scroll-padding-bottom:var(--foot)}

@@ -52,6 +52,8 @@ with sync_playwright() as p:
     # devolver, corregir, rechazar, pendientes, exportar
     c.get_by_role('button',name='Nuevo pago').first.click(); c.set_input_files('input[type=file]:not([capture])',T+'/proforma.pdf'); c.fill('#monto','18450'); B(c,'Enviar pago'); ve(c,'OP-102')
     a.get_by_role('button',name=re.compile('^Pendientes')).click(); espera(a); ve(a,'Te falta 1 cosa'); foto(a,'admin-pendientes'); B(a,'Revisar'); ve(a,'ya se usó en OP-101'); B(a,'Devolver'); a.fill('#m_t','Falta la proforma firmada'); B(a,'Devolver'); ve(a,'Esperando la corrección'); espera(c); c.get_by_text('OP-102').first.click(); ve(c,'Falta la proforma firmada'); B(c,'Subir otro documento'); c.set_input_files('input[type=file]:not([capture])',T+'/proforma.pdf'); c.fill('#monto','100'); B(c,'Enviar pago'); ve(c,'quedó en aprobación'); ok('devolver y corregir')
+    # el botón Actualizar trae lo nuevo, y avisa si no hay conexión
+    c.get_by_role('button',name=re.compile('^Operaciones')).click(); B(c,'Actualizar'); ve(c,'Todo al día'); foto(c,'cliente-actualizar'); c.route('**/rest/v1/rpc/**',lambda r:r.abort()); B(c,'Actualizar'); ve(c,'No se pudo actualizar'); c.unroute('**/rest/v1/rpc/**'); B(c,'Actualizar'); ve(c,'Todo al día'); ok('botón Actualizar')
     # pegar un mensaje de WhatsApp en lugar de subir un archivo
     g=persona(); entrar(g,'andina.demo'); g.get_by_role('button',name='Nuevo pago').first.click(); foto(g,'pegar-opciones'); M='Hola, los datos:\nBeneficiary: Muestra Tools Co\nAccount: \u200e3901 0000 1234 5678 901\nSWIFT: EXMPCN22XXX\nMonto 7.000 dólares'
     g.evaluate('t=>navigator.clipboard.writeText(t)','Hola, después te paso'); B(g,'Pegar de WhatsApp'); g.fill('#monto','7000'); B(g,'Enviar pago'); ve(g,'no aparece un número de cuenta'); B(g,'Quitar mensaje')
@@ -86,4 +88,4 @@ with sync_playwright() as p:
     a.get_by_role('button',name='Clientes',exact=True).click(); B(a,'Nuevo cliente'); a.fill('#k_n','Cliente Nuevo'); a.fill('#k_u','cliente.nuevo'); B(a,'Generar'); k=a.input_value('#k_c'); a.get_by_label('Puede sumar a sus propios clientes finales').check(); B(a,'Crear acceso'); ve(a,'Acceso creado'); foto(a,'admin-cuentas'); g=persona(); entrar(g,'cliente.nuevo',k); ve(g,'Elegí tu contraseña'); g.fill('#c_n','clave-propia-1'); g.fill('#c_r','clave-propia-1'); B(g,'Guardar contraseña'); ve(g,'Todavía no cargaste ningún pago'); g.get_by_role('button',name='Mis clientes',exact=True).click(); foto(g,'cliente-nuevo-clientes'); ve(a,'Quitar permiso'); ok('cliente nuevo: primer ingreso con clave propia')
     B(a,'Suspender acceso'); ve(a,'Suspendido'); espera(g); ve(g,'Ingresá'); ok('suspender lo saca en el momento')
     b.close()
-print('errores de consola:',[e for e in errs if '400' not in e and '401' not in e])
+print('errores de consola:',[e for e in errs if '400' not in e and '401' not in e and 'ERR_FAILED' not in e and 'Failed to fetch' not in e])

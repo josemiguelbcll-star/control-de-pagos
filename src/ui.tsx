@@ -8,7 +8,7 @@ import { bajar, pdfCarta } from './lib/descargas'
 export type Ctx = {
   yo: Yo; pagos: Pago[]; cuentas: Cuenta[]; novedades: Novedad[]; sociedades: Sociedad[]; ruta: string[]; ir: (r: string) => void; cargando: boolean
   filtros: Filtros; ponerFiltros: (f: Partial<Filtros>) => void; pestana: string; ponerPestana: (p: string) => void; asc: boolean; ponerAsc: (a: boolean) => void
-  avisar: (t: string) => void; refrescar: () => Promise<void>
+  avisar: (t: string) => void; refrescar: () => Promise<unknown>
 }
 export const Contexto = createContext<Ctx>(null!)
 export const useApp = () => useContext(Contexto)

@@ -2,7 +2,20 @@ import { createClient } from '@supabase/supabase-js'
 
 const url = import.meta.env.VITE_SUPABASE_URL as string, clave = import.meta.env.VITE_SUPABASE_KEY as string
 export const configurado = !!(url && clave)
-export const sb = createClient(url || 'http://localhost', clave || 'x', { auth: { detectSessionInUrl: false } })
+/** Todo pedido tiene un límite. Sin esto, uno que quedó colgado al bloquear el teléfono puede dejar a los demás esperando para siempre. */
+const conLimite: typeof fetch = async (que, op = {}) => {
+  const u = typeof que === 'string' ? que : que instanceof URL ? que.href : que.url, c = new AbortController(), corta = () => c.abort()
+  const t = setTimeout(corta, /\/(functions|storage)\/v1\//.test(u) ? 180000 : 15000); if (op.signal?.aborted) corta(); op.signal?.addEventListener('abort', corta)
+  try { return await fetch(que, { ...op, signal: c.signal }) } finally { clearTimeout(t); op.signal?.removeEventListener('abort', corta) }
+}
+export const sb = createClient(url || 'http://localhost', clave || 'x', { auth: { detectSessionInUrl: false }, global: { fetch: conLimite } })
+/** Hay una versión de la app más nueva que la que está abierta. */
+export async function hayVersionNueva(): Promise<boolean> {
+  try {
+    const yo = document.querySelector<HTMLScriptElement>('script[type=module][src]')?.getAttribute('src'), r = await conLimite('/?v=' + Date.now(), { cache: 'no-store' }); if (!r.ok || !yo?.includes('/assets/')) return false
+    const otra = (await r.text()).match(/src="(\/assets\/[^"]+\.js)"/)?.[1]; return !!otra && otra !== yo
+  } catch { return false }
+}
 
 /** Error con un mensaje listo para mostrar. */
 export class Falla extends Error {}

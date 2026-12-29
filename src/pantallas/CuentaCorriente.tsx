@@ -13,7 +13,7 @@ const decir = (n: number) => String(n).replace('.', ',')
 
 export function CuentaCorriente({ id }: { id?: string }) {
   const { ir } = useApp(), [l, setL] = useState<ResumenCta[] | null>(null), [error, setError] = useState('')
-  useEffect(() => { if (!id) rpc<ResumenCta[]>('resumen_cuentas').then(setL, e => setError(e.message)) }, [id])
+  useEffect(() => { if (id) return; const f = () => { rpc<ResumenCta[]>('resumen_cuentas').then(x => { setL(x); setError('') }, e => setError(e.message)) }; f(); document.addEventListener('actualizar', f); return () => document.removeEventListener('actualizar', f) }, [id])
   if (id) return <Cuenta id={id} />
   return <div className="one nw" style={{ maxWidth: 860 }}><div className="head"><h2>Cuenta corriente</h2></div><Mal>{error}</Mal>
     {!l ? !error && <p className="s">Cargando…</p> : !l.length ? <p>Cuando crees tu primer cliente, vas a poder llevarle la cuenta acá.</p> : <><p style={{ marginBottom: 14 }}>Elegí un cliente. Solo vos ves estas cuentas.</p><div className="card nl ctas">{l.map(c => <button key={c.id} onClick={() => ir('cta/' + c.id)}><span><strong>{c.nombre}</strong><small>{c.ultimo ? 'Último movimiento: ' + dmy(c.ultimo) : 'Sin movimientos'}</small></span><span className="n"><strong className={c.saldo < 0 ? 'debe' : ''}>{usd(c.saldo)}</strong><small>{c.saldo < 0 ? 'Te debe' : c.saldo > 0 ? 'A favor del cliente' : 'En cero'}{c.faltan > 0 && `. ${c.faltan === 1 ? 'Falta 1 comisión' : `Faltan ${c.faltan} comisiones`}`}{c.fuera > 0 && `. ${c.fuera} sin pasar`}</small></span></button>)}</div></>}</div>
@@ -22,7 +22,7 @@ export function CuentaCorriente({ id }: { id?: string }) {
 function Cuenta({ id }: { id: string }) {
   const { ir } = useApp(), [c, setC] = useState<CuentaCte | null>(null), [error, setError] = useState(''), [modo, setModo] = useState<'' | 'cargar' | 'bajar' | 'reglas'>(''), [sel, setSel] = useState<Movimiento | null>(null), [desde, setDesde] = useState(''), [hasta, setHasta] = useState('')
   const cargar = useCallback(async () => { try { setC(await rpc<CuentaCte>('ver_cuenta', { p_cliente: id })); setError('') } catch (e: any) { setError(e.message) } }, [id])
-  useEffect(() => { cargar(); const f = () => document.visibilityState === 'visible' && cargar(); document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f) }, [cargar])
+  useEffect(() => { cargar(); const f = () => document.visibilityState === 'visible' && cargar(); document.addEventListener('visibilitychange', f); document.addEventListener('actualizar', f); return () => { document.removeEventListener('visibilitychange', f); document.removeEventListener('actualizar', f) } }, [cargar])
   if (!c) return <><button className="bk" onClick={() => ir('cta')}>Todas las cuentas</button>{error ? <Mal>{error}</Mal> : <p className="s">Cargando…</p>}</>
   const t = tramo(c, desde, hasta), ver = c.movimientos.filter(m => (!desde || m.fecha >= desde) && (!hasta || m.fecha <= hasta)), faltan = c.movimientos.filter(m => m.falta && !m.anulado), caidos = c.movimientos.filter(m => m.caido), ultima = [...c.movimientos].reverse().find(m => m.clase === 'cable' && !m.anulado && !m.falta && m.pct > 0)?.pct, rep = repetidos(t.l), listo = () => { setModo(''); setSel(null); cargar() }
   const abrir = (m: Movimiento | null) => { setSel(m); setModo('cargar'); scrollTo(0, 0) }, sinComp = t.l.filter(m => m.clase === 'ingreso' && !m.comprobante).length
