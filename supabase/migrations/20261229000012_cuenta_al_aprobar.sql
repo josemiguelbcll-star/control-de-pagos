@@ -34,26 +34,30 @@ alter table app.perfiles add column anita text not null default '';
 create function app.nombre_cuenta(p_id uuid) returns text language sql stable security definer set search_path = '' as $$
   select case when cuenta <> '' then cuenta || ', ' else '' end || nombre from app.sociedades where id = p_id $$;
 
--- Solo las cuentas en uso, para quien aprueba. La lista completa sigue siendo del administrador.
+-- Solo las cuentas en uso, para quien aprueba o transfiere. La lista completa sigue siendo del administrador.
 create function public.cuentas_para_pagar() returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare y app.perfiles := app.yo(array['admin','equipo']);
 begin
-  if y.rol = 'equipo' and not y.aprueba then perform app.falla('No tenés permiso para hacer esto.'); end if;
+  if y.rol = 'equipo' and not (y.aprueba or y.transfiere) then perform app.falla('No tenés permiso para hacer esto.'); end if;
   return coalesce((select jsonb_agg(jsonb_build_object('id', id, 'nombre', nombre, 'cuenta', cuenta, 'activa', activa) order by creado, nombre, cuenta) from app.sociedades where activa), '[]');
 end $$;
 
 -- La elige el administrador si nadie de su equipo aprueba, o para corregirla después de la aprobación.
+-- Quien transfiere también la puede cambiar cuando ya está aprobada: se entera el administrador y quien aprueba.
 create or replace function public.elegir_sociedad(p_id uuid, p_sociedad uuid) returns void language plpgsql security definer set search_path = '' as $$
-declare y app.perfiles := app.yo(array['admin']); p app.pagos := app.tomar(y, p_id, array['carta','incidente']); s app.sociedades := app.sociedad(p_sociedad); antes text;
+declare y app.perfiles := app.yo(array['admin','equipo']); p app.pagos := app.tomar(y, p_id, array['carta','incidente']); s app.sociedades := app.sociedad(p_sociedad); antes text;
 begin
+  if y.rol = 'equipo' and not (y.transfiere and app.habilitada(p)) then perform app.falla('No tenés permiso para hacer esto.'); end if;
   if p.carta_ok is null then perform app.falla('Se elige cuando el cliente confirma la carta.'); end if;
   if p.enviada is not null then perform app.falla('La transferencia ya está hecha: la cuenta no se puede cambiar.'); end if;
   if p.visto is null and exists (select 1 from app.equipo_con('aprueba')) then perform app.falla('La cuenta se elige al aprobar la transferencia.'); end if;
   if p.sociedad_id is not distinct from s.id then return; end if;
   antes := app.nombre_cuenta(p.sociedad_id);
   update app.pagos set sociedad_id = s.id where id = p.id;
-  perform app.anotar(p.id, 'Administrador', case when antes is null then 'Eligió pagar desde ' else 'Cambió la cuenta que paga, de ' || antes || ' a ' end || app.nombre_cuenta(s.id), 'admin');
-  if app.habilitada(p) then perform app.avisar_equipo('transfiere', p.id, 'cuenta', 'Cambió la cuenta de una transferencia', 'Ahora sale de ' || app.nombre_cuenta(s.id) || '.'); end if;
+  perform app.anotar(p.id, app.firma(y), case when antes is null then 'Eligió pagar desde ' else 'Cambió la cuenta que paga, de ' || antes || ' a ' end || app.nombre_cuenta(s.id), 'admin');
+  if y.rol = 'equipo' then
+    perform app.avisar(q, p.id, 'cuenta', y.nombre || ' cambió la cuenta que paga', 'De ' || coalesce(antes, 'sin elegir') || ' a ' || app.nombre_cuenta(s.id) || '.') from (select null::uuid q union all select e from app.equipo_con('aprueba') e where e <> y.id) a;
+  elsif app.habilitada(p) then perform app.avisar_equipo('transfiere', p.id, 'cuenta', 'Cambió la cuenta de una transferencia', 'Ahora sale de ' || app.nombre_cuenta(s.id) || '.'); end if;
 end $$;
 
 drop function public.visto_pago(uuid, int);
@@ -96,7 +100,7 @@ begin
     if not v and p.sociedad_id is null then perform app.falla(app.codigo(p.num) || '': primero elegí de qué cuenta sale, en el pago.''); end if;'),
     ('app.resumen(app.perfiles,app.pagos)', '''sociedad'', (select s.nombre || case when s.cuenta <> '''' then '' ('' || s.cuenta || '')'' else '''' end from app.sociedades s where s.id = p.sociedad_id)',
       '''sociedad'', case when app.habilitada(p) or p.estado = ''cerrada'' then (select s.nombre from app.sociedades s where s.id = p.sociedad_id) end, ''sociedad_cuenta'', case when app.habilitada(p) or p.estado = ''cerrada'' then (select s.cuenta from app.sociedades s where s.id = p.sociedad_id) end,
-      ''sociedad_id'', case when y.aprueba and coalesce(p.carta->>''empresa'','''') <> '''' then p.sociedad_id end, ''anita'', case when y.transfiere and (app.habilitada(p) or p.estado = ''cerrada'') then (select c.anita from app.perfiles c where c.id = p.cliente_id) end'),
+      ''sociedad_id'', case when (y.aprueba and coalesce(p.carta->>''empresa'','''') <> '''') or (y.transfiere and app.habilitada(p)) then p.sociedad_id end, ''anita'', case when y.transfiere and (app.habilitada(p) or p.estado = ''cerrada'') then (select c.anita from app.perfiles c where c.id = p.cliente_id) end'),
     ('app.resumen(app.perfiles,app.pagos)', '''sociedad_id'', p.sociedad_id, ''nota_equipo''', '''sociedad_id'', p.sociedad_id, ''anita'', (select c.anita from app.perfiles c where c.id = p.cliente_id), ''nota_equipo'''),
     ('public.listar_cuentas()', '''permisos'', case', '''anita'', case when y.rol = ''admin'' then c.anita end, ''permisos'', case')) v(f, a, b)
   loop

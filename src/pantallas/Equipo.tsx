@@ -72,6 +72,13 @@ function Anita({ p, copiar }: { p: Pago; copiar: (t: string, ok: string) => void
   return p.anita ? <div className="anita"><span>Cargala en Anita, cuenta comitente<strong>{p.anita}</strong></span><button className="sm" onClick={() => copiar(p.anita!, 'Cuenta de Anita copiada')}>Copiar</button></div> : <div className="alert">Falta la cuenta de Anita de este cliente. Pedísela a {yo.equipo!.admin} antes de cargarla.</div>
 }
 
+/** Quien transfiere puede cambiar la cuenta hasta que la transferencia está hecha. */
+function SaleDe({ p, cambia }: { p: Pago; cambia: boolean }) {
+  const { yo, sociedades } = useApp(), [abre, setAbre] = useState(false), [v, setV] = useState(''), { ocupado, error, setError, hacer } = useAccion(), avisa = [yo.equipo!.admin, ...yo.equipo!.aprueba.filter(n => n !== yo.nombre)].join(' y ')
+  if (abre && cambia) return <div className="stackv"><Cuentas l={sociedades} v={v} set={x => { setError(''); setV(x) }} /><p className="s">Si la cambiás, les llega un aviso a {avisa}.</p><Mal>{error}</Mal><div className="row"><button className="go" disabled={ocupado} onClick={() => v === p.sociedad_id ? setAbre(false) : hacer(() => rpc('elegir_sociedad', { p_id: p.id, p_sociedad: v }), `Cuenta cambiada. Avisamos a ${avisa}`).then(ok => ok && setAbre(false))}>Usar esta cuenta</button><button onClick={() => { setError(''); setAbre(false) }}>Cancelar</button></div></div>
+  return <div className="sale"><span className="s">Sale de</span><strong>{p.sociedad_cuenta || p.sociedad}</strong>{p.sociedad_cuenta && <span className="s">{p.sociedad}</span>}{cambia && sociedades.length > 1 && <div style={{ marginTop: 6 }}><button className="sm" onClick={() => { setV(p.sociedad_id ?? ''); setAbre(true) }}>Cambiar cuenta</button></div>}</div>
+}
+
 export function FichaEquipo({ p }: { p: Detalle }) {
   const { yo, ir, avisar } = useApp(), k = yo.permisos!, { ocupado, error, setError, hacer } = useAccion(), [mal, setMal] = useState(false), d = p.datos, toca = k.transfiere && p.estado === 'carta' && !!p.carta_ok && !p.falta_fondos && !p.falta_visto
   const copiar = async (t: string, ok: string) => { try { await navigator.clipboard.writeText(t); avisar(ok); return true } catch { setError('El navegador no dejó copiar.'); return false } }
@@ -79,7 +86,7 @@ export function FichaEquipo({ p }: { p: Detalle }) {
   return <div className="board one1 open"><div id="det" className="stackv"><button className="bk" onClick={() => history.length > 1 ? history.back() : ir('')}>Volver</button>
     <div className="dl"><section className="card stackv"><Entre><span className="s">{[p.codigo, p.cliente, p.final && 'de ' + p.final].filter(Boolean).join(', ')}</span><Tag p={p} rol="equipo" /></Entre>
       <div className="sum"><span className="s">Monto</span><strong>{fmt(p.monto, p.moneda)}</strong><span className="s">{enLetras(p.monto)}</span></div>
-      <div className="big3"><span className="s">Se paga a</span><strong>{d.beneficiary || 'Todavía sin beneficiario'}</strong>{d.account && <><span className="s">Cuenta</span><strong>{d.account}</strong></>}<span className="s">{[d.bank, d.swift].filter(Boolean).join(', ')}</span></div>{p.sociedad && <div className="sale"><span className="s">Sale de</span><strong>{p.sociedad_cuenta || p.sociedad}</strong>{p.sociedad_cuenta && <span className="s">{p.sociedad}</span>}</div>}</section></div>
+      <div className="big3"><span className="s">Se paga a</span><strong>{d.beneficiary || 'Todavía sin beneficiario'}</strong>{d.account && <><span className="s">Cuenta</span><strong>{d.account}</strong></>}<span className="s">{[d.bank, d.swift].filter(Boolean).join(', ')}</span></div>{p.sociedad && <SaleDe p={p} cambia={!!toca && !p.enviada} />}</section></div>
     <div className="dr stackv">
       {k.aprueba && p.falta_visto && <Aprobar p={p} />}
       {toca && p.problema && <section className="card stackv"><h3>Frenada por un problema</h3><p>{p.problema}</p><p className="s">Te avisamos cuando {yo.equipo!.admin} lo resuelva.</p></section>}
