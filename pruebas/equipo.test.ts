@@ -11,7 +11,7 @@ const cargar = async (monto = 5535, sub = x.a) => { const id = (await x.como(sub
 const ok = (ids: string[], igual = false) => ad('dar_ok', { p_ids: ids, p_igual: igual })
 const carta = async (id: string) => { await ad('aprobar_pago', { p_id: id, p_version: (await ver(x.admin, id)).version, p_advertencias: ['KYC: riesgo'] }); await ad('subir_carta', { p_id: id, p_sociedad: soc, p_fecha: '2027-01-04' }) }
 const confirmado = async (monto = 5535, sub = x.a) => { const id = await cargar(monto, sub); await carta(id); await confirmar(id); return id }
-const visto = async (id: string, s = fran) => x.como(s)('visto_pago', { p_id: id, p_version: (await ver(s, id)).version })
+const visto = async (id: string, s = fran) => x.como(s)('visto_pago', { p_id: id, p_version: (await ver(s, id)).version, p_sociedad: soc })
 const confirmar = async (id: string) => x.como(x.a)('confirmar_carta', { p_id: id, p_carta_en: (await ver(x.a, id)).carta_en })
 const swift = async (id: string, s = rodo) => x.como(s)('subir_swift', { p_id: id, p_documento: await x.archivo(s, 'swift.pdf') })
 const avisos = async (s: string) => (await x.como(s)('listar_novedades')).map((n: any) => n.titulo)
@@ -44,7 +44,7 @@ describe('circuito con equipo', () => {
   })
   it('si se quita la carta, se pierden el OK y la aprobación; y con una versión vieja no se aprueba', async () => {
     const id = await confirmado(); await ok([id]); const v = (await ver(fran, id)).version; await ad('quitar_carta', { p_id: id }); await ad('subir_carta', { p_id: id, p_sociedad: soc, p_fecha: '2027-01-04' }); expect(await ver(x.admin, id)).toMatchObject({ fondos_ok: null, falta_visto: false }); expect(await avisos(fran)).toEqual([])
-    await confirmar(id); await ok([id]); await no(x.como(fran)('visto_pago', { p_id: id, p_version: v }), /cambió mientras/); await visto(id); await ad('quitar_carta', { p_id: id }); await no(ver(rodo, id), /No encontramos/); expect(await avisos(rodo)).toEqual([])
+    await confirmar(id); await ok([id]); await no(x.como(fran)('visto_pago', { p_id: id, p_version: v, p_sociedad: soc }), /cambió mientras/); await visto(id); await ad('quitar_carta', { p_id: id }); await no(ver(rodo, id), /No encontramos/); expect(await avisos(rodo)).toEqual([])
   })
   it('devolver vuelve al administrador con el motivo, y el cliente no se entera', async () => {
     const id = await confirmado(); await ok([id]); await no(x.como(fran)('devolver_al_admin', { p_id: id, p_mensaje: ' ' }), /por qué/); await x.como(fran)('devolver_al_admin', { p_id: id, p_mensaje: 'La cuenta cambió' })
@@ -61,12 +61,42 @@ describe('circuito con equipo', () => {
   })
 })
 
+describe('de qué cuenta sale', () => {
+  it('la elige quien aprueba, y recién ahí la ve quien transfiere', async () => {
+    const dos = await ad('guardar_sociedad', { p_id: null, p_nombre: 'EMPRESA UNO LLC', p_cuenta: 'Otro banco *11' }), baja = await ad('guardar_sociedad', { p_id: null, p_nombre: 'EMPRESA VIEJA LLC', p_cuenta: '', p_activa: false }), id = await confirmado()
+    await no(ad('elegir_sociedad', { p_id: id, p_sociedad: dos }), /al aprobar/); await ok([id]); const p_version = (await ver(fran, id)).version, v = (o: object) => x.como(fran)('visto_pago', { p_id: id, p_version, ...o })
+    expect((await x.como(fran)('cuentas_para_pagar')).map((s: any) => s.id)).toEqual([soc, dos]); await no(x.como(rodo)('cuentas_para_pagar'), /permiso/); await no(x.como(x.a)('cuentas_para_pagar'), /permiso/)
+    expect(await ver(fran, id)).toMatchObject({ sociedad: null, sociedad_id: null }); await no(v({}), /de qué cuenta sale/); await no(v({ p_sociedad: baja }), /sociedad que paga/); await v({ p_sociedad: dos })
+    expect(await ver(rodo, id)).toMatchObject({ sociedad: 'EMPRESA UNO LLC', sociedad_cuenta: 'Otro banco *11' }); expect((await ver(x.admin, id)).historial.map((h: any) => h.accion)).toContain('Aprobó la transferencia. Sale de Otro banco *11, EMPRESA UNO LLC')
+    await no(x.como(fran)('elegir_sociedad', { p_id: id, p_sociedad: soc }), /permiso/); await ad('elegir_sociedad', { p_id: id, p_sociedad: soc }); expect(await avisos(rodo)).toContain('Cambió la cuenta de una transferencia')
+    expect(JSON.stringify([await ver(x.a, id), await x.como(x.a)('listar_novedades')])).not.toMatch(/EMPRESA UNO|Otro banco/); await x.como(rodo)('marcar_enviada', { p_id: id }); await no(ad('elegir_sociedad', { p_id: id, p_sociedad: dos }), /ya está hecha/)
+  })
+  it('una carta anterior que nombra a la empresa deja su cuenta marcada, y se registra si se elige otra', async () => {
+    const otra = await ad('guardar_sociedad', { p_id: null, p_nombre: 'EMPRESA DOS LLC', p_cuenta: '*22' }), id = await confirmado(); await x.db.query(`update app.pagos set carta = jsonb_set(carta, '{empresa}', '"EMPRESA UNO LLC"'), sociedad_id = $2 where id = $1`, [id, soc]); await ok([id])
+    const p = await ver(fran, id); expect(p).toMatchObject({ sociedad_id: soc, sociedad: null }); expect(p.carta.empresa).toBe('EMPRESA UNO LLC'); await x.como(fran)('visto_pago', { p_id: id, p_version: p.version, p_sociedad: otra })
+    expect((await x.como(x.admin)('listar_novedades')).find((n: any) => n.titulo === 'Fran aprobó la transferencia').detalle).toMatch(/Sale de \*22, EMPRESA DOS LLC\. La carta dice EMPRESA UNO LLC/)
+  })
+  it('si nadie del equipo aprueba, la cuenta se elige antes del OK', async () => {
+    await ad('configurar_persona', { p_id: fran, p_permisos: {} }); await ad('guardar_sociedad', { p_id: null, p_nombre: 'EMPRESA DOS LLC', p_cuenta: '' }); const id = await confirmado(); await no(ok([id]), /primero elegí de qué cuenta/); await ad('elegir_sociedad', { p_id: id, p_sociedad: soc }); await ok([id]); expect((await ver(rodo, id)).sociedad).toBe('EMPRESA UNO LLC')
+  })
+})
+
+describe('Anita', () => {
+  it('quien transfiere ve la cuenta comitente del cliente, y nadie más', async () => {
+    const id = await confirmado(5535, x.f); await no(x.como(fran)('configurar_anita', { p_id: x.a, p_cuenta: '1' }), /permiso/); await no(x.como(x.a)('configurar_anita', { p_id: x.a, p_cuenta: '1' }), /permiso/); await no(ad('configurar_anita', { p_id: x.f, p_cuenta: '1' }), /No encontramos/); await no(ad('configurar_anita', { p_id: x.a, p_cuenta: 'la 1234' }), /solo el número/)
+    await ad('configurar_anita', { p_id: x.a, p_cuenta: ' 1234 ' }); await no(ad('configurar_anita', { p_id: x.b, p_cuenta: '1234' }), /ya es de Importadora Prueba/); await ok([id]); await visto(id)
+    expect((await ver(rodo, id)).anita).toBe('1234'); expect((await ver(x.admin, id)).anita).toBe('1234'); expect((await ver(fran, id)).anita).toBeNull(); expect((await ad('listar_cuentas')).find((c: any) => c.id === x.a).anita).toBe('1234')
+    for (const s of [x.a, x.f]) expect(JSON.stringify([await ver(s, id), await x.como(s)('listar_pagos'), await x.como(s)('yo')])).not.toMatch(/1234"|anita/i)
+    expect(JSON.stringify(await x.como(x.a)('listar_cuentas'))).not.toContain('"1234"')
+  })
+})
+
 describe('permisos', () => {
   it('sin permiso no se ve el cliente, ni su proforma, ni el KYC, ni lo interno', async () => {
     await x.srv('srv_kyc_guardar', { p_nombre: LECTURA.beneficiary, p_ficha: { nivel: 'riesgo', resumen: 'dato reservado' } }); const id = await confirmado(5535, x.f), ruta = (await ver(x.admin, id)).documentos[0].ruta; await ok([id])
     const vf = await ver(fran, id); expect(vf.cliente).toBe('Importadora Prueba'); expect(vf.documentos.some((d: any) => d.tipo === 'origen')).toBe(true); expect(await x.ve(fran, ruta)).toBe(true); expect(JSON.stringify(vf)).not.toMatch(/kyc|KYC|riesgo|reservado|interno|holderType|advertencias|saldo/)
     await visto(id); const vr = [await ver(rodo, id), await x.como(rodo)('listar_pagos'), await x.como(rodo)('listar_novedades'), await x.como(rodo)('yo')]
-    expect(JSON.stringify(vr)).not.toMatch(/Importadora|Ferretería|kyc":\{|riesgo|holderType|saldo":/); expect(await x.ve(rodo, ruta)).toBe(false); expect(vr[0]).toMatchObject({ sociedad: 'EMPRESA UNO LLC (Checking - *00)', datos: { account: LECTURA.account } })
+    expect(JSON.stringify(vr)).not.toMatch(/Importadora|Ferretería|kyc":\{|riesgo|holderType|saldo":/); expect(await x.ve(rodo, ruta)).toBe(false); expect(vr[0]).toMatchObject({ sociedad: 'EMPRESA UNO LLC', sociedad_cuenta: 'Checking - *00', datos: { account: LECTURA.account } })
     await ad('configurar_persona', { p_id: fran, p_permisos: { ...F, kyc: true } }); expect((await ver(fran, id)).kyc.resumen).toBe('dato reservado')
   })
   it('nadie del equipo llega a lo del administrador ni a los saldos', async () => {

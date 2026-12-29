@@ -121,7 +121,7 @@ describe('carta y SWIFT', () => {
   const listo = async (sub = x.a) => { const id = await enviar(sub); if (sub === x.f) await x.como(x.a)('enviar_a_aprobacion', { p_id: id }); await leer(id); await aprobar(id); return id }
   it('la carta sale con los datos aprobados y el cliente la ve recién al subirla', async () => {
     const id = await listo(); expect((await ver(x.a, id)).carta).toBeNull(); await carta(id); const c = (await ver(x.a, id)).carta
-    expect(c.secciones[0].filas).toEqual([['Cuenta', 'EMPRESA UNO LLC - Checking - *00'], ['Tipo de transferencia bancaria', 'USD international wire'], ['Fecha de envío', '01/04/2027'], ['Cantidad', '5,535.00'], ['Moneda', 'USD'], ['Estado', 'Programada']])
+    expect(c.secciones[0].filas).toEqual([['Tipo de transferencia bancaria', 'USD international wire'], ['Fecha de envío', '01/04/2027'], ['Cantidad', '5,535.00'], ['Moneda', 'USD'], ['Estado', 'Programada']])
     expect(c.secciones[1].filas.find((f: string[]) => f[0].startsWith('Cuenta'))[1]).toBe('3901 0000 1234 5678 901')
     await x.como(x.admin)('quitar_carta', { p_id: id }); expect(await ver(x.a, id)).toMatchObject({ estado: 'aprobada', carta: null }); expect(JSON.stringify(await x.como(x.a)('listar_novedades'))).not.toMatch(/la carta de pago/)
   })
@@ -169,7 +169,7 @@ describe('registro', () => {
 })
 
 describe('cuenta que paga', () => {
-  it('con una sola se usa esa; con varias la elige el administrador, y con la carta subida no se cambia', async () => {
+  it('con una sola se usa esa; con varias la elige el administrador después de la carta, que no la nombra', async () => {
     const x = await crearBase(), ad = x.como(x.admin), cl = x.como(x.a), D = { beneficiary: 'Prueba GmbH', holderType: 'empresa', account: 'DE89370400440532013000', swift: 'DEUTDEFF' }
     const aprobado = async () => { const { id } = await cl('enviar_pago', { p_monto: 10, p_moneda: 'USD', p_documentos: [await x.archivo(x.a)] }); await ad('modificar_pago', { p_id: id, p_monto: 10, p_moneda: 'USD', p_datos: D }); await ad('aprobar_pago', { p_id: id, p_version: (await ad('ver_pago', { p_id: id })).version }); return id }
     const uno = (await ad('listar_sociedades'))[0].id, p1 = await aprobado()
@@ -177,11 +177,12 @@ describe('cuenta que paga', () => {
     const dos = await ad('guardar_sociedad', { p_id: null, p_nombre: 'EMPRESA DOS LLC', p_cuenta: '' }), p2 = await aprobado()
     expect((await ad('ver_pago', { p_id: p2 })).sociedad_id).toBeNull()
     await expect(cl('elegir_sociedad', { p_id: p2, p_sociedad: dos })).rejects.toThrow(/permiso/)
-    await ad('elegir_sociedad', { p_id: p2, p_sociedad: dos })
-    expect((await ad('ver_pago', { p_id: p2 })).sociedad_id).toBe(dos)
-    expect(JSON.stringify(await cl('ver_pago', { p_id: p2 }))).not.toContain('EMPRESA DOS')
-    await ad('subir_carta', { p_id: p2, p_sociedad: dos, p_fecha: '2027-01-04' })
-    await expect(ad('elegir_sociedad', { p_id: p2, p_sociedad: uno })).rejects.toThrow(/cambió de estado/)
+    await ad('subir_carta', { p_id: p2, p_sociedad: null, p_fecha: '2027-01-04' }); await expect(ad('elegir_sociedad', { p_id: p2, p_sociedad: dos })).rejects.toThrow(/confirma la carta/)
+    const v = await ad('ver_pago', { p_id: p2 }); expect(v.carta.empresa).toBe(''); expect(JSON.stringify(v.carta)).not.toContain('EMPRESA')
+    await cl('confirmar_carta', { p_id: p2, p_carta_en: v.carta_en }); await expect(ad('marcar_copiado', { p_id: p2 })).rejects.toThrow(/de qué cuenta sale/)
+    await ad('elegir_sociedad', { p_id: p2, p_sociedad: dos }); await ad('marcar_copiado', { p_id: p2 }); await ad('elegir_sociedad', { p_id: p2, p_sociedad: uno }); await ad('elegir_sociedad', { p_id: p2, p_sociedad: dos })
+    expect((await ad('ver_pago', { p_id: p2 })).sociedad_id).toBe(dos); expect(JSON.stringify(await cl('ver_pago', { p_id: p2 }))).not.toContain('EMPRESA')
+    await ad('marcar_enviada', { p_id: p2 }); await expect(ad('elegir_sociedad', { p_id: p2, p_sociedad: uno })).rejects.toThrow(/ya está hecha/)
   })
 })
 

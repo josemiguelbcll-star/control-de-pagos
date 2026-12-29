@@ -47,11 +47,11 @@ function Adentro({ yo, salir, verYo }: { yo: Yo; salir: () => void; verYo: () =>
   const refrescar = useCallback(async () => {
     const n = ++pedido.current; verYo()
     try {
-      const [p, c, v, s] = await Promise.all([rpc<Pago[]>('listar_pagos'), yo.rol === 'final' || yo.rol === 'equipo' ? [] : rpc<Cuenta[]>('listar_cuentas'), rpc<Novedad[]>('listar_novedades'), admin ? rpc<Sociedad[]>('listar_sociedades') : []])
+      const [p, c, v, s] = await Promise.all([rpc<Pago[]>('listar_pagos'), yo.rol === 'final' || yo.rol === 'equipo' ? [] : rpc<Cuenta[]>('listar_cuentas'), rpc<Novedad[]>('listar_novedades'), admin ? rpc<Sociedad[]>('listar_sociedades') : yo.permisos?.aprueba ? rpc<Sociedad[]>('cuentas_para_pagar') : []])
       if (n !== pedido.current) return true // llegó una respuesta más nueva
       setPagos(p); setCuentas(c); setNovedades(v); setSociedades(s); setError(''); setVueltas(x => x + 1); setCargando(false); return true
     } catch (e: any) { if (n === pedido.current) { setError(e.message); setCargando(false) } return false }
-  }, [yo.rol, admin, verYo])
+  }, [yo.rol, yo.permisos?.aprueba, admin, verYo])
   // Se actualiza sola: cada 15 segundos, y apenas se vuelve a la app. El iPhone avisa que volviste de maneras distintas según el caso.
   useEffect(() => {
     refrescar(); let ultimo = Date.now(), oculta = 0, otra = 0

@@ -37,7 +37,7 @@ export async function pdf(doc: any): Promise<Blob> {
 }
 export async function pdfCarta(c: CartaDatos) {
   if (RARO.test(JSON.stringify(c))) throw new Falla('La carta tiene caracteres que el PDF no puede mostrar, por ejemplo chinos. Hay que cargar esos datos en alfabeto latino.')
-  return pdf({ pageSize: { width: 900, height: 'auto' }, pageMargins: [20, 20, 20, 20], info: { title: 'Carta de pago ' + c.codigo }, defaultStyle: { fontSize: 18, lineHeight: 1.12, color: '#202124' }, content: [{ text: `Carta de pago ${c.codigo} - ${c.empresa}`, fontSize: 12, color: '#5f6368' },
+  return pdf({ pageSize: { width: 900, height: 'auto' }, pageMargins: [20, 20, 20, 20], info: { title: 'Carta de pago ' + c.codigo }, defaultStyle: { fontSize: 18, lineHeight: 1.12, color: '#202124' }, content: [{ text: `Carta de pago ${c.codigo}${c.empresa && ` - ${c.empresa}`}`, fontSize: 12, color: '#5f6368' },
     ...c.secciones.flatMap(s => [{ text: s.titulo, fontSize: 19.5, bold: true, margin: [0, 30, 0, 20] }, { layout: { hLineWidth: () => 0, vLineWidth: () => 0, paddingLeft: () => 0, paddingRight: (i: number) => (i ? 0 : 80), paddingTop: () => 0, paddingBottom: () => 4 }, table: { widths: [351, '*'], body: s.filas.map(([a, v]) => [{ text: a + ':', color: '#5f6368' }, { text: v || 'No figura' }]) } }])] })
 }
 export async function pdfListado(l: Exportado[], titulo: string, nombre: string) {

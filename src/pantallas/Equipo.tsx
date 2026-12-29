@@ -3,7 +3,8 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { preparar, rpc, subir } from '../lib/api'
 import { lista, meToca, nombres, puedeAprobar } from '../lib/estados'
 import { corta, datosGiro, enLetras, fmt, momento, textoGiro } from '../lib/formato'
-import type { Detalle, Pago } from '../lib/tipos'
+import type { Detalle, Pago, Sociedad } from '../lib/tipos'
+import { Sociedades } from './Sociedades'
 import { Archivo, CartaVista, Confirmar, DescargarCarta, Entre, Esqueleto, Hero, Mal, Mensaje, Tag, Tarjeta, useAccion, useApp } from '../ui'
 
 type Fondos = { id: string; nombre: string; usada: boolean; disponible: number; pagos: { id: string; costo: number | null; falta_comision: boolean }[] }
@@ -43,14 +44,32 @@ function SubirSwift({ p }: { p: Pago }) {
     : <label className="up">Subir SWIFT<input type="file" accept="image/*,.pdf,.docx,.txt" onChange={e => { setError(''); setF(e.target.files?.[0] ?? null); e.target.value = '' }} /></label>}<Mal>{error}</Mal></>
 }
 
+/** Cuentas de las que puede salir el dinero. El banco va primero: el nombre de la empresa se puede repetir. */
+function Cuentas({ l, v, set }: { l: Sociedad[]; v: string; set: (id: string) => void }) {
+  return <fieldset className="per cta"><legend>¿De qué cuenta sale?</legend>{l.map(s => <label key={s.id}><input type="radio" name="cta" checked={v === s.id} onChange={() => set(s.id)} /><span><strong>{s.cuenta || s.nombre}</strong><small>{s.cuenta ? s.nombre : 'Sin banco cargado'}</small></span></label>)}</fieldset>
+}
+/** Para el administrador: la elige si nadie de su equipo aprueba, y la corrige después de la aprobación. */
+export function CuentaQuePaga({ p }: { p: Pago }) {
+  const { sociedades } = useApp(), act = sociedades.filter(s => s.activa), hoy = sociedades.find(s => s.id === p.sociedad_id), [abre, setAbre] = useState(false), [v, setV] = useState(p.sociedad_id ?? ''), { ocupado, error, setError, hacer } = useAccion()
+  const guardar = () => { if (!act.some(s => s.id === v)) return setError('Elegí de qué cuenta sale.'); hacer(() => rpc('elegir_sociedad', { p_id: p.id, p_sociedad: v }), 'Cuenta elegida').then(ok => ok && setAbre(false)) }
+  return <section className={'card stackv' + (hoy ? '' : ' todo')}>{hoy && !abre ? <Entre><span><span className="s">Sale de</span><br /><strong style={{ fontWeight: 650 }}>{hoy.cuenta || hoy.nombre}</strong>{hoy.cuenta && <><br /><span className="s">{hoy.nombre}</span></>}</span><button className="sm" onClick={() => { setV(p.sociedad_id ?? ''); setAbre(true) }}>Cambiar</button></Entre>
+    : <><Cuentas l={act} v={v} set={x => { setError(''); setV(x) }} /><Mal>{error}</Mal><div className="row"><button className="go" disabled={ocupado} onClick={guardar}>Usar esta cuenta</button>{hoy && <button onClick={() => { setError(''); setAbre(false) }}>Cancelar</button>}</div></>}<Sociedades dentro abierto={!act.length} listo={setV} /></section>
+}
+
 /** Aprobar en segundo lugar. La usa el equipo, y el administrador cuando lo reemplaza. */
 export function Aprobar({ p, children }: { p: Detalle; children?: ReactNode }) {
-  const { yo, ir } = useApp(), { ocupado, error, hacer } = useAccion(), [no, setNo] = useState(false), eq = yo.rol === 'equipo', otro = nombres(yo.equipo!.aprueba), sale = nombres(yo.equipo!.transfiere) || yo.equipo!.admin
+  const { yo, ir, sociedades } = useApp(), dice = p.carta?.empresa, act = sociedades.filter(s => s.activa), [cta, setCta] = useState(dice ? p.sociedad_id ?? '' : ''), va = act.find(s => s.id === cta), { ocupado, error, setError, hacer } = useAccion(), [no, setNo] = useState(false), eq = yo.rol === 'equipo', otro = nombres(yo.equipo!.aprueba), sale = nombres(yo.equipo!.transfiere) || yo.equipo!.admin
   return <section className="card stackv todo"><h3>{eq ? 'Revisá y aprobá la transferencia' : otro ? `Falta que apruebe ${otro}` : 'Falta la segunda aprobación'}</h3>
     <p>{p.ok_por} dio el OK el {momento(p.fondos_ok!)}. {p.sin_fondos ? '' : 'Ya miró los fondos.'}</p>{p.sin_fondos && <div className="alert block"><strong>El OK fue una excepción</strong>Al cliente todavía le faltaba dinero cuando se dio.</div>}
     {eq && p.otra_cuenta && <div className="alert block"><strong>La cuenta es distinta de la usada antes con este proveedor</strong>Confirmala por teléfono antes de aprobar.</div>}{children}
     {puedeAprobar(yo) && (no ? <Mensaje rotulo={`¿Por qué se la devolvés a ${yo.equipo!.admin}?`} boton="Devolver" ocupado={ocupado} alNo={() => setNo(false)} alEnviar={t => hacer(() => rpc('devolver_al_admin', { p_id: p.id, p_mensaje: t }), 'Transferencia devuelta').then(ok => ok && ir(yo.permisos?.sigue ? 'operaciones/' + p.id : 'aprobar'))} />
-      : <div className="stackv" style={{ gap: 10 }}><button className="go full" disabled={ocupado} onClick={() => hacer(() => rpc('visto_pago', { p_id: p.id, p_version: p.version }), `Aprobada. Ahora la transfiere ${sale}`).then(ok => ok && eq && ir('aprobar'))}>{eq ? 'Aprobar transferencia' : otro ? `Aprobar en lugar de ${otro}` : 'Aprobar transferencia'}</button>{eq && <button className="full" onClick={() => setNo(true)}>Devolver a {yo.equipo!.admin}</button>}</div>)}<Mal>{error}</Mal></section>
+      : <div className="stackv" style={{ gap: 10 }}><Cuentas l={act} v={cta} set={x => { setError(''); setCta(x) }} />{!act.length && <p className="s">No hay cuentas cargadas.</p>}{dice && va && va.nombre !== dice && <div className="alert block"><strong>No es la empresa que dice la carta</strong>El cliente confirmó una carta que dice {dice}.</div>}<Mal>{error}</Mal><button className="go full" disabled={ocupado} onClick={() => va ? hacer(() => rpc('visto_pago', { p_id: p.id, p_version: p.version, p_sociedad: va.id }), `Aprobada. Ahora la transfiere ${sale}`).then(ok => ok && eq && ir('aprobar')) : setError('Elegí de qué cuenta sale.')}>{!eq && otro ? `Aprobar en lugar de ${otro}` : 'Aprobar transferencia'}{va && `, sale de ${va.cuenta || va.nombre}`}</button>{eq && <button className="full" onClick={() => setNo(true)}>Devolver a {yo.equipo!.admin}</button>}</div>)}{no && <Mal>{error}</Mal>}</section>
+}
+
+/** En Anita, cada cliente tiene su cuenta comitente. La transferencia se carga ahí. */
+function Anita({ p, copiar }: { p: Pago; copiar: (t: string, ok: string) => void }) {
+  const { yo } = useApp()
+  return p.anita ? <div className="anita"><span>Cargala en Anita, cuenta comitente<strong>{p.anita}</strong></span><button className="sm" onClick={() => copiar(p.anita!, 'Cuenta de Anita copiada')}>Copiar</button></div> : <div className="alert">Falta la cuenta de Anita de este cliente. Pedísela a {yo.equipo!.admin} antes de cargarla.</div>
 }
 
 export function FichaEquipo({ p }: { p: Detalle }) {
@@ -60,14 +79,15 @@ export function FichaEquipo({ p }: { p: Detalle }) {
   return <div className="board one1 open"><div id="det" className="stackv"><button className="bk" onClick={() => history.length > 1 ? history.back() : ir('')}>Volver</button>
     <div className="dl"><section className="card stackv"><Entre><span className="s">{[p.codigo, p.cliente, p.final && 'de ' + p.final].filter(Boolean).join(', ')}</span><Tag p={p} rol="equipo" /></Entre>
       <div className="sum"><span className="s">Monto</span><strong>{fmt(p.monto, p.moneda)}</strong><span className="s">{enLetras(p.monto)}</span></div>
-      <div className="big3"><span className="s">Se paga a</span><strong>{d.beneficiary || 'Todavía sin beneficiario'}</strong>{d.account && <><span className="s">Cuenta</span><strong>{d.account}</strong></>}<span className="s">{[d.bank, d.swift].filter(Boolean).join(', ')}</span></div>{p.sociedad && <p>Sale de: {p.sociedad}</p>}</section></div>
+      <div className="big3"><span className="s">Se paga a</span><strong>{d.beneficiary || 'Todavía sin beneficiario'}</strong>{d.account && <><span className="s">Cuenta</span><strong>{d.account}</strong></>}<span className="s">{[d.bank, d.swift].filter(Boolean).join(', ')}</span></div>{p.sociedad && <div className="sale"><span className="s">Sale de</span><strong>{p.sociedad_cuenta || p.sociedad}</strong>{p.sociedad_cuenta && <span className="s">{p.sociedad}</span>}</div>}</section></div>
     <div className="dr stackv">
       {k.aprueba && p.falta_visto && <Aprobar p={p} />}
       {toca && p.problema && <section className="card stackv"><h3>Frenada por un problema</h3><p>{p.problema}</p><p className="s">Te avisamos cuando {yo.equipo!.admin} lo resuelva.</p></section>}
       {toca && !p.problema && <section className="card stackv todo"><h3>{p.enviada ? 'Falta el SWIFT' : 'Datos para cargar la transferencia SWIFT'}</h3>
-        {p.enviada ? <><p>La marcaste como hecha el {momento(p.enviada)}. Para terminar, subí el SWIFT.</p><SubirSwift p={p} /></> : <><button className="go full" onClick={async () => { if (await copiar(textoGiro(p, p.sociedad ? { id: '', nombre: p.sociedad, cuenta: '', activa: true } : undefined), 'Datos copiados')) hacer(() => rpc('marcar_copiado', { p_id: p.id })) }}>Copiar todo</button>{p.copiado && <p className="s">Ya se copiaron: {momento(p.copiado)}. Fijate de no hacerla dos veces.</p>}
+        {p.enviada ? <><p>La marcaste como hecha el {momento(p.enviada)}. Para terminar, cargala en Anita y subí el SWIFT.</p><Anita p={p} copiar={copiar} /><SubirSwift p={p} /></> : <><button className="go full" onClick={async () => { if (await copiar(textoGiro(p, p.sociedad ? { id: '', nombre: p.sociedad, cuenta: p.sociedad_cuenta ?? '', activa: true } : undefined), 'Datos copiados')) hacer(() => rpc('marcar_copiado', { p_id: p.id })) }}>Copiar todo</button>{p.copiado && <p className="s">Ya se copiaron: {momento(p.copiado)}. Fijate de no hacerla dos veces.</p>}<Anita p={p} copiar={copiar} />
           <dl className="kv">{datosGiro(p).map(([n, v]) => <div key={n}><dt>{n}</dt><dd>{v || 'No figura'}</dd>{v ? <button className="sm" aria-label={'Copiar ' + n} onClick={() => copiar(n === 'MONTO' ? p.monto.toFixed(2) : v, n + ' copiado')}>Copiar</button> : <span />}</div>)}</dl>
           {mal ? <Mensaje rotulo="¿Qué pasó?" boton="Avisar" ocupado={ocupado} alNo={() => setMal(false)} alEnviar={t => hacer(() => rpc('avisar_problema', { p_id: p.id, p_mensaje: t }), 'Aviso enviado').then(ok => ok && setMal(false))} /> : <div className="stackv" style={{ gap: 10 }}><button className="go full" disabled={ocupado} onClick={() => hacer(() => rpc('marcar_enviada', { p_id: p.id }), 'Marcada como hecha. Falta el SWIFT')}>Ya la transferí</button><SubirSwift p={p} /><button className="full" onClick={() => setMal(true)}>Avisar un problema</button></div>}</>}<Mal>{error}</Mal></section>}
+      {k.transfiere && p.estado === 'cerrada' && p.anita && <section className="card"><Anita p={p} copiar={copiar} /></section>}
       {swift && <section className="card stackv"><h3>SWIFT</h3><Archivo d={swift} codigo={p.codigo} grande rotulo="Descargar SWIFT" /></section>}
       {(p.carta || carta) && <section className="card stackv"><h3>Carta de pago</h3>{p.carta ? <><details><summary>Ver carta</summary><CartaVista c={p.carta} /></details><DescargarCarta c={p.carta} /></> : <Archivo d={carta} codigo={p.codigo} />}</section>}
       {doc('origen').length > 0 && <section className="card stackv"><h3>Proforma</h3>{doc('origen').map(x => <Archivo key={x.id} d={x} codigo={p.codigo} />)}</section>}

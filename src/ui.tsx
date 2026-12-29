@@ -113,7 +113,7 @@ export function Tabla({ lista, abrir }: { lista: Pago[]; abrir: (p: Pago) => voi
 }
 
 export function CartaVista({ c }: { c: CartaDatos }) {
-  return <div className="prev" tabIndex={0} aria-label="Carta de pago"><div className="paper lt"><p className="st">Carta de pago {c.codigo} - {c.empresa}</p>{c.secciones.map(s => <div key={s.titulo}><h5>{s.titulo}</h5><dl>{s.filas.map(([a, v], i) => <FilaCarta key={i} a={a} v={v} />)}</dl></div>)}</div></div>
+  return <div className="prev" tabIndex={0} aria-label="Carta de pago"><div className="paper lt"><p className="st">Carta de pago {c.codigo}{c.empresa && ` - ${c.empresa}`}</p>{c.secciones.map(s => <div key={s.titulo}><h5>{s.titulo}</h5><dl>{s.filas.map(([a, v], i) => <FilaCarta key={i} a={a} v={v} />)}</dl></div>)}</div></div>
 }
 const FilaCarta = ({ a, v }: { a: string; v: string | null }) => <><dt>{a}:</dt><dd>{v || 'No figura'}</dd></>
 export function DescargarCarta({ c, grande }: { c: CartaDatos; grande?: boolean }) {
