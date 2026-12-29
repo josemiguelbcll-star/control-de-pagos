@@ -25,8 +25,7 @@ export type Sociedad = { id: string; nombre: string; cuenta: string; activa: boo
 
 // ---------- cuenta corriente (solo administrador) ----------
 export type Clase = 'ingreso' | 'cable' | 'ajuste'
-export type Costo = { usa_cupo: boolean; pct: number; comision: number; fijo: number; total: number }
-export type Movimiento = { id: string; fecha: string; clase: Clase; concepto: string; nota: string; pago_id: string | null; codigo: string | null; moneda_pago: string | null; monto: number; pct: number; comision: number; fijo: number; neto: number; cupo: number; usa_cupo: boolean; comprobante: { ruta: string; nombre: string; mime: string } | null; anulado: string | null; anulado_motivo: string; editado: string | null; saldo: number }
-export type Fuera = { id: string; codigo: string; beneficiario: string; monto: number; moneda: string; salio: boolean; swift_en: string | null; costo: Costo | null }
-export type CuentaCte = { id: string; nombre: string; comision: number; fijo: number; fijo_hasta: number; cerrada_hasta: string | null; saldo: number; comprometido: number; cupo_libre: number; fuera: Fuera[]; movimientos: Movimiento[] }
-export type ResumenCta = { id: string; nombre: string; saldo: number; comprometido: number; ultimo: string | null }
+export type Movimiento = { id: string; fecha: string; clase: Clase; concepto: string; nota: string; pago_id: string | null; codigo: string | null; moneda_pago: string | null; monto: number; pct: number; comision: number; fijo: number; neto: number; cupo: number; cupo_usado: number; falta: boolean; caido: boolean; comprobante: { ruta: string; nombre: string; mime: string } | null; anulado: string | null; anulado_motivo: string; editado: string | null; saldo: number }
+export type Fuera = { id: string; codigo: string; beneficiario: string; monto: number; moneda: string; fecha: string | null }
+export type CuentaCte = { id: string; nombre: string; fijo: number; fijo_hasta: number; cerrada_hasta: string | null; saldo: number; cupo_libre: number; fuera: Fuera[]; movimientos: Movimiento[] }
+export type ResumenCta = { id: string; nombre: string; saldo: number; faltan: number; fuera: number; ultimo: string | null }

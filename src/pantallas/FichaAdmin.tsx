@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { rpc, servidor } from '../lib/api'
 import { controles } from '../lib/controles'
 import { CAMPOS, CAMPOS_CARTA, datosGiro, enLetras, fmt, leerMonto, limpio, momento, textoGiro, TITULAR } from '../lib/formato'
-import type { Costo, Datos, Detalle, Kyc } from '../lib/tipos'
+import type { Datos, Detalle, Kyc } from '../lib/tipos'
 import { Archivo, Confirmar, Entre, Fechas, Mal, Mensaje, Tag, useAccion, useApp } from '../ui'
 import { Carta, Swift } from './Documentos'
 
@@ -50,11 +50,11 @@ export function FichaAdmin({ p, recargar }: { p: Detalle; recargar: () => Promis
 }
 /** Antes de aprobar: si al cliente le alcanza. Aparece solo si se le lleva cuenta corriente. */
 function SaldoCliente({ p }: { p: Detalle }) {
-  const { ir } = useApp(), [s, setS] = useState<{ saldo: number; comprometido: number; costo: Costo | null; usada: boolean } | null>(null)
+  const { ir } = useApp(), [s, setS] = useState<{ saldo: number; total: number | null; cupo_libre: number; usada: boolean } | null>(null)
   useEffect(() => { let v = true; rpc<any>('saldo_para_pago', { p_pago: p.id }).then(x => v && setS(x), () => {}); return () => { v = false } }, [p.id, p.version])
   if (!s?.usada) return null
-  const libre = s.saldo - s.comprometido, queda = s.costo ? libre - s.costo.total : null
-  return <section className={queda != null && queda < 0 ? 'alert' : 'card'} style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between' }}><span><strong style={{ fontWeight: 600 }}>{queda == null ? `Saldo disponible: ${fmt(libre, 'USD')}` : queda < 0 ? `A ${p.cliente} le faltan ${fmt(-queda, 'USD')} para cubrir este pago` : `Con este pago, a ${p.cliente} le quedan ${fmt(queda, 'USD')}`}</strong><br />{queda != null && <span style={{ fontSize: 14 }}>Disponible {fmt(libre)}, este pago {fmt(s.costo!.total)} con comisión.</span>}</span><button className="sm" onClick={() => ir('cta/' + p.cliente_id)}>Ver cuenta</button></section>
+  const queda = s.total == null ? null : s.saldo - s.total
+  return <section className={queda != null && queda < 0 ? 'alert' : 'card'} style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between' }}><span><strong style={{ fontWeight: 600 }}>{queda == null ? `Saldo de ${p.cliente}: ${fmt(s.saldo, 'USD')}` : queda < 0 ? `A ${p.cliente} le faltan ${fmt(-queda, 'USD')} para cubrir este pago` : `Con este pago, a ${p.cliente} le quedan ${fmt(queda, 'USD')}`}</strong><br />{queda != null && <span style={{ fontSize: 14 }}>Saldo {fmt(s.saldo)}. Falta restar tu comisión.{s.cupo_libre > 0 && ` Tiene un cupo sin comisión de ${fmt(s.cupo_libre)}.`}</span>}</span><button className="sm" onClick={() => ir('cta/' + p.cliente_id)}>Ver cuenta</button></section>
 }
 const Marco = ({ izq, der, volver }: { izq: React.ReactNode; der: React.ReactNode; volver: () => void }) => <div className="board one1 open"><div id="det" className="stackv"><button className="bk" onClick={volver}>Volver</button><div className="dl">{izq}</div><div className="dr stackv">{der}</div></div></div>
 const Historia = ({ p }: { p: Detalle }) => <section className="card stackv"><h3>Historial</h3><ul className="log">{p.historial.map((h, k) => <li key={k}>{momento(h.en)}, {h.quien}: {h.accion}{h.interno && ' (solo lo ves vos)'}</li>)}</ul></section>

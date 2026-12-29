@@ -219,26 +219,41 @@ describe('cuenta corriente', () => {
   const cerrar = async (monto = 5535, sub = x.a) => { const id = await enviar(sub, monto); if (sub === x.f) await x.como(x.a)('enviar_a_aprobacion', { p_id: id }); await leer(id); await aprobar(id); await carta(id); await confirmar(id); return id }
   it('no la ve ni la toca nadie más que el administrador', async () => {
     const m = await mov({ clase: 'ingreso', concepto: 'Envío USDT', monto: 1000 })
-    for (const s of [x.a, x.b, x.f]) for (const [f, a] of [['resumen_cuentas', {}], ['ver_cuenta', { p_cliente: x.a }], ['guardar_movimiento', { p_id: null, p_cliente: x.a, p_datos: {} }], ['anular_movimiento', { p_id: m, p_motivo: 'porque sí' }], ['guardar_tarifa', { p_cliente: x.a, p_comision: 0, p_fijo: 0, p_hasta: 0 }], ['cerrar_cuenta', { p_cliente: x.a, p_hasta: '2026-01-01' }], ['saldo_para_pago', { p_pago: x.a }], ['pasar_pago', { p_pago: x.a, p_monto: 1, p_fecha: '2026-01-01' }]] as const) await no(x.como(s)(f, a), /permiso/)
+    for (const s of [x.a, x.b, x.f]) for (const [f, a] of [['resumen_cuentas', {}], ['ver_cuenta', { p_cliente: x.a }], ['guardar_movimiento', { p_id: null, p_cliente: x.a, p_datos: {} }], ['anular_movimiento', { p_id: m, p_motivo: 'porque sí' }], ['guardar_tarifa', { p_cliente: x.a, p_fijo: 0, p_hasta: 0 }], ['cargar_comisiones', { p_cliente: x.a, p_lista: [] }], ['cerrar_cuenta', { p_cliente: x.a, p_hasta: '2026-01-01' }], ['saldo_para_pago', { p_pago: x.a }], ['pasar_pago', { p_pago: x.a, p_monto: 1, p_fecha: '2026-01-01' }]] as const) await no(x.como(s)(f, a), /permiso/)
     for (const t of ['movimientos', 'cuenta_corriente', 'movimientos_historial']) await no(x.db.transaction(async q => { await q.exec('set local role authenticated'); await q.query('select * from app.' + t) }), /permission denied/)
   })
-  it('el pago entra solo al terminar, con comisión y fijo, y el saldo es la suma', async () => {
-    await mov({ clase: 'ingreso', concepto: 'Envío USDT', monto: 10000 }); const id = await cerrar(); let c = await cta()
-    expect(c.fuera).toHaveLength(1); expect(c.comprometido).toBeCloseTo(5535 + 27.68 + 35, 2); expect(c.saldo).toBe(10000)
-    await swift(id); c = await cta(); const m = c.movimientos.find((q: any) => q.pago_id === id)
-    expect(m).toMatchObject({ clase: 'cable', monto: 5535, pct: 0.5, comision: 27.68, fijo: 35, neto: -5597.68 }); expect(c.fuera).toEqual([]); expect(c.saldo).toBeCloseTo(4402.32, 2); expect(c.movimientos.at(-1).saldo).toBeCloseTo(4402.32, 2)
+  const com = (id: string, pct: number | null, cupo_usado = 0, fijo = 35) => ad('cargar_comisiones', { p_cliente: x.a, p_lista: [{ id, pct, fijo, cupo_usado }] })
+  it('el pago entra al confirmarse, sin comisión hasta que se carga a mano', async () => {
+    await mov({ clase: 'ingreso', concepto: 'Envío USDT', monto: 10000 }); const id = await cerrar(); let c = await cta(); const m = c.movimientos.find((q: any) => q.pago_id === id)
+    expect(m).toMatchObject({ clase: 'cable', monto: 5535, falta: true, comision: 0, fijo: 35, neto: -5570 }); expect(c.saldo).toBe(4430); expect((await ad('resumen_cuentas')).find((q: any) => q.id === x.a)).toMatchObject({ faltan: 1, fuera: 0 })
+    await com(m.id, 0.5); await swift(id); c = await cta(); expect(c.movimientos).toHaveLength(2); expect(c.movimientos.at(-1)).toMatchObject({ falta: false, pct: 0.5, comision: 27.68, neto: -5597.68 }); expect(c.saldo).toBeCloseTo(4402.32, 2)
     expect(JSON.stringify(await ver(x.a, id))).not.toMatch(/comision|27\.68/); await no(ad('pasar_pago', { p_pago: id, p_monto: 1, p_fecha: '2026-12-01' }), /ya está en la cuenta/)
+    await no(com(m.id, null), /Revisá la comisión/); await no(com(m.id, 21), /Revisá la comisión/); await no(ad('cargar_comisiones', { p_cliente: x.b, p_lista: [{ id: m.id, pct: 1, fijo: 0 }] }), /cambió/)
   })
-  it('el fijo va solo por debajo de 20.000, y el pago del cliente final va a la cuenta de su cliente', async () => {
-    await swift(await cerrar(5535, x.f)); expect((await cta()).movimientos).toHaveLength(1); expect((await cta(x.b)).movimientos).toHaveLength(0)
-    const q = async (n: number) => (await x.db.query<any>('select app.costo_cable($1,$2) r', [x.a, n])).rows[0].r
-    expect(await q(19999.99)).toMatchObject({ fijo: 35 }); expect(await q(20000)).toMatchObject({ fijo: 0, comision: 100, total: 20100 })
+  it('si se quita la carta o se elimina antes del SWIFT sale de la cuenta; después del SWIFT queda y avisa', async () => {
+    const id = await cerrar(); await ad('quitar_carta', { p_id: id }); let c = await cta(); expect(c.saldo).toBe(0); expect(c.movimientos[0].anulado_motivo).toMatch(/quitó la carta/)
+    await carta(id); await confirmar(id); expect((await cta()).saldo).toBe(-5570); await ad('eliminar_pago', { p_id: id }); expect((await cta()).saldo).toBe(0); await ad('restaurar_pago', { p_id: id }); expect((await cta()).saldo).toBe(-5570)
+    await swift(id); await ad('eliminar_pago', { p_id: id }); c = await cta(); expect(c.saldo).toBe(-5570); expect(c.movimientos.at(-1).caido).toBe(true)
   })
-  it('un ingreso con comisión al recibirlo da cupo para cables sin comisión, y no se puede usar de más', async () => {
-    const i = await mov({ clase: 'ingreso', concepto: 'Depósito USA', monto: 300000, pct: 0.9, da_cupo: true }); let c = await cta(); expect(c).toMatchObject({ saldo: 297300, cupo_libre: 300000 })
-    const id = await cerrar(); await swift(id); c = await cta(); expect(c.movimientos.at(-1)).toMatchObject({ usa_cupo: true, comision: 0, fijo: 35 }); expect(c.cupo_libre).toBe(294465)
-    await no(mov({ clase: 'cable', concepto: 'Otro proveedor', monto: 294466, usa_cupo: true }), /cupo sin comisión no alcanza/)
-    await no(mov({ clase: 'ingreso', concepto: 'Depósito USA', monto: 300000, pct: 0.9 }, i), /ya hay pagos que usaron/i); await no(ad('anular_movimiento', { p_id: i, p_motivo: 'mal cargado' }), /ya hay pagos que usaron/i)
+  it('anular a mano un pago no lo vuelve a cargar solo', async () => {
+    const id = await cerrar(); await ad('anular_movimiento', { p_id: (await cta()).movimientos[0].id, p_motivo: 'Lo cobré aparte' }); await swift(id); const c = await cta(); expect(c.saldo).toBe(0); expect(c.fuera).toHaveLength(1)
+  })
+  it('el fijo se propone solo por debajo de 20.000, y el pago del cliente final va a la cuenta de su cliente', async () => {
+    await cerrar(5535, x.f); expect((await cta()).movimientos).toHaveLength(1); expect((await cta(x.b)).movimientos).toHaveLength(0)
+    const q = async (n: number) => Number((await x.db.query<any>('select app.fijo_cable($1,$2) r', [x.a, n])).rows[0].r); expect(await q(19999.99)).toBe(35); expect(await q(20000)).toBe(0)
+  })
+  it('el cupo es lo acreditado, y si no alcanza la comisión va sobre la diferencia', async () => {
+    const i = await mov({ clase: 'ingreso', concepto: 'Fondeo USA', monto: 200000, pct: 0.9, da_cupo: true }); expect(await cta()).toMatchObject({ saldo: 198200, cupo_libre: 198200 })
+    await mov({ clase: 'cable', concepto: 'Proveedor Uno', monto: 168200, pct: null, cupo_usado: 168200 }); let c = await cta(); expect(c.cupo_libre).toBe(30000); expect(c.movimientos.at(-1)).toMatchObject({ falta: false, comision: 0 })
+    const m = await mov({ clase: 'cable', concepto: 'Proveedor Dos', monto: 50000, pct: null }); expect((await cta()).movimientos.at(-1).falta).toBe(true)
+    await no(com(m, null, 30000, 0), /Revisá la comisión/); await no(com(m, 0.5, 30000.01, 0), /cupo sin comisión cambió/); await no(com(m, 0.5, -1, 0), /cupo/)
+    await com(m, 0.5, 30000, 0); c = await cta(); expect(c.movimientos.at(-1)).toMatchObject({ comision: 100, neto: -50100, cupo_usado: 30000 }); expect(c.cupo_libre).toBe(0)
+    await no(mov({ clase: 'cable', concepto: 'Proveedor Tres', monto: 10, cupo_usado: 10 }), /no alcanza/); await no(mov({ clase: 'cable', concepto: 'Proveedor Tres', monto: 10, cupo_usado: 11 }), /mayor que el cable/)
+    await no(mov({ clase: 'ingreso', concepto: 'Fondeo USA', monto: 200000, pct: 0.9 }, i), /ya hay pagos que usaron/i); await no(ad('anular_movimiento', { p_id: i, p_motivo: 'mal cargado' }), /ya hay pagos que usaron/i)
+  })
+  it('las comisiones se guardan todas o ninguna', async () => {
+    const a = await mov({ clase: 'cable', concepto: 'Uno SA', monto: 100 }), b = await mov({ clase: 'cable', concepto: 'Dos SA', monto: 100 }); await no(ad('cargar_comisiones', { p_cliente: x.a, p_lista: [{ id: a, pct: 1, fijo: 0 }, { id: b, pct: 99, fijo: 0 }] }), /Dos SA/)
+    expect((await cta()).movimientos.every((m: any) => m.falta)).toBe(true)
   })
   it('los ajustes suman o restan, y anular deja rastro sin contar', async () => {
     await mov({ clase: 'ajuste', concepto: 'Crédito por error en un depósito', monto: 20265 }); const m = await mov({ clase: 'ajuste', concepto: 'Deuda anterior', monto: -850 }); expect((await cta()).saldo).toBe(19415)
@@ -247,16 +262,16 @@ describe('cuenta corriente', () => {
     await no(x.db.query('delete from app.movimientos'), /se anulan/); expect((await x.db.query<any>('select count(*)::int n from app.movimientos_historial')).rows[0].n).toBe(3)
   })
   it('un movimiento que viene de un pago conserva su monto y su beneficiario', async () => {
-    await swift(await cerrar()); const m = (await cta()).movimientos[0]; await mov({ concepto: 'Otro', monto: 1, pct: 0, fijo: 0 }, m.id); expect((await cta()).movimientos[0]).toMatchObject({ concepto: m.concepto, monto: 5535, neto: -5535 })
+    await cerrar(); const m = (await cta()).movimientos[0]; await mov({ concepto: 'Otro', monto: 1, pct: 0, fijo: 0 }, m.id); expect((await cta()).movimientos[0]).toMatchObject({ concepto: m.concepto, monto: 5535, neto: -5535 })
     await no(ad('guardar_movimiento', { p_id: m.id, p_cliente: x.b, p_datos: { fecha: '2026-12-01', concepto: 'zz', monto: 1 } }), /No encontramos/)
   })
   it('lo cerrado no se toca, y un pago que termina en un período cerrado queda para pasar', async () => {
     const m = await mov({ clase: 'ingreso', concepto: 'Envío USDT', monto: 100 }), hoy = (await x.db.query<any>('select app.hoy()::text h')).rows[0].h; await ad('cerrar_cuenta', { p_cliente: x.a, p_hasta: hoy })
     for (const p of [mov({ clase: 'ingreso', concepto: 'Envío USDT', monto: 5 }), mov({ concepto: 'Envío USDT', monto: 5, fecha: '2027-06-01' }, m), ad('anular_movimiento', { p_id: m, p_motivo: 'porque sí' })]) await no(p, /cerrada hasta/)
-    const id = await cerrar(); expect(await swift(id)).toBe('coincide'); expect((await cta()).fuera[0]).toMatchObject({ id, salio: true }); await ad('cerrar_cuenta', { p_cliente: x.a, p_hasta: null }); await ad('pasar_pago', { p_pago: id, p_monto: 1, p_fecha: hoy }); expect((await cta()).movimientos.at(-1).monto).toBe(5535)
+    const id = await cerrar(); expect(await swift(id)).toBe('coincide'); expect((await cta()).fuera[0]).toMatchObject({ id }); await ad('cerrar_cuenta', { p_cliente: x.a, p_hasta: null }); await ad('pasar_pago', { p_pago: id, p_monto: 1, p_fecha: hoy }); expect((await cta()).movimientos.at(-1).monto).toBe(5535)
     await no(ad('cerrar_cuenta', { p_cliente: x.a, p_hasta: '2099-01-01' }), /futura/)
   })
   it('avisa cuánto queda antes de aprobar', async () => {
-    const id = await enviar(x.a, 1000); expect((await ad('saldo_para_pago', { p_pago: id })).usada).toBe(false); await mov({ clase: 'ingreso', concepto: 'Envío USDT', monto: 900 }); expect(await ad('saldo_para_pago', { p_pago: id })).toMatchObject({ saldo: 900, comprometido: 0, usada: true, costo: { total: 1040 } })
+    const id = await enviar(x.a, 1000); expect((await ad('saldo_para_pago', { p_pago: id })).usada).toBe(false); await mov({ clase: 'ingreso', concepto: 'Envío USDT', monto: 900 }); expect(await ad('saldo_para_pago', { p_pago: id })).toMatchObject({ saldo: 900, usada: true, total: 1035, cupo_libre: 0 })
   })
 })
