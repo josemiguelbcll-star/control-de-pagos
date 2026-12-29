@@ -133,6 +133,10 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var
 .over{outline:3px dashed var(--btn);outline-offset:6px}
 .cred{background:var(--tint);border-radius:12px;padding:18px;display:grid;gap:12px}.cred code{font:700 20px/1.3 var(--f);overflow-wrap:anywhere}
 
+/* pegar de WhatsApp */
+.pk.pg{grid-column:1/-1;min-height:64px;display:flex;justify-content:center;align-items:center;gap:12px;border:0;font-weight:600}.pk.pg svg{width:26px;height:26px}.msj{min-height:170px;font-size:16px;line-height:1.45}.mas2{display:flex;flex-wrap:wrap;gap:0 20px;justify-content:center}.mas2 .lk{min-height:44px;font-size:15px}
+.mensaje{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.5 var(--f);background:var(--well);border-radius:8px;padding:14px;max-height:480px;overflow:auto}
+
 /* documentos */
 .paper{background:#fff;color:#1a1a1a;border:1px solid var(--line);border-radius:6px;padding:20px;font:14px/1.45 Arial,sans-serif;overflow-wrap:anywhere}.paper h4{margin:0 0 2px;font-size:17px;letter-spacing:0}.paper hr{border:0;border-top:1px solid #bbb;margin:12px 0}.paper dl{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:3px 8px;margin:0}.paper dt{color:#555}.paper dd{margin:0}.paper .t{display:flex;justify-content:space-between;font-weight:600;font-size:16px}
 .prev{max-height:640px;overflow:auto;display:grid;gap:8px}.prev img{width:100%;display:block;border-radius:6px;background:#fff}.prev pre{white-space:pre-wrap;font-size:13px;margin:0}

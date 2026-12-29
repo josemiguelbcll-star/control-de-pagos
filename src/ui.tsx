@@ -123,13 +123,15 @@ export function DescargarCarta({ c, grande }: { c: CartaDatos; grande?: boolean 
 
 /** Vista del archivo original con un enlace que vence. En el celular, los PDF se abren aparte. */
 export function Archivo({ d, codigo, grande, rotulo }: { d: Documento; codigo: string; grande?: boolean; rotulo?: string }) {
-  const [url, setUrl] = useState(''), [mal, setMal] = useState(''), [bajando, setBajando] = useState(false), foto = d.mime.startsWith('image/'), pdf = d.mime === 'application/pdf', ancho = matchMedia('(min-width:961px)').matches
+  const [url, setUrl] = useState(''), [mal, setMal] = useState(''), [bajando, setBajando] = useState(false), [texto, setTexto] = useState(''), esTexto = d.mime === 'text/plain', foto = d.mime.startsWith('image/'), pdf = d.mime === 'application/pdf', ancho = matchMedia('(min-width:961px)').matches
   useEffect(() => { let v = true; setUrl(''); if (foto || (pdf && ancho)) enlace(d.ruta).then(u => v && setUrl(u), e => v && setMal(e.message)); return () => { v = false } }, [d.ruta, foto, pdf, ancho])
+  useEffect(() => { if (!esTexto) return; let v = true; setTexto(''); enlace(d.ruta).then(u => fetch(u)).then(r => { if (!r.ok) throw new Error(); return r.arrayBuffer() }).then(b => v && setTexto(new TextDecoder().decode(b)), () => v && setMal('No se pudo mostrar el mensaje. Usá Descargar.')); return () => { v = false } }, [d.ruta, esTexto])
   const nombre = `${{ origen: 'Documento', carta: 'Carta de pago', swift: 'SWIFT' }[d.tipo]} ${codigo}.${d.nombre.split('.').pop()}`
   const abrir = async () => { const w = window.open('', '_blank'); try { const u = await enlace(d.ruta); if (w) w.location.href = u; else setMal('El navegador bloqueó la ventana. Usá Descargar.'); } catch (e: any) { w?.close(); setMal(e.message) } }
   const descargar = async () => { setBajando(true); setMal(''); try { const r = await fetch(await enlace(d.ruta)); if (!r.ok) throw new Error(String(r.status)); bajar(await r.blob(), nombre) } catch (e) { setMal(e instanceof Falla ? e.message : 'No se pudo descargar. Revisá tu conexión y probá de nuevo.') } setBajando(false) }
   return <div className="stackv">
     {grande && <button className="go full" disabled={bajando} onClick={descargar}>{bajando ? 'Descargando…' : rotulo}</button>}
+    {texto && <pre className="mensaje" tabIndex={0}>{texto}</pre>}
     {foto && url && <div className="prev"><img src={url} alt={'Imagen de ' + d.nombre} /></div>}
     {pdf && ancho && url && <iframe src={url} title={d.nombre} style={{ width: '100%', height: 620, border: '1px solid var(--line)', borderRadius: 6, background: '#fff' }} />}
     <div className="row">{!grande && <span className="s" style={{ flex: '1 1 140px', overflowWrap: 'anywhere' }}>{d.nombre}</span>}{(pdf || foto) && <button className="sm" onClick={abrir}>Abrir</button>}{!grande && <button className="sm" disabled={bajando} onClick={descargar}>{bajando ? 'Descargando…' : 'Descargar'}</button>}</div>

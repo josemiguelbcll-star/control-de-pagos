@@ -51,6 +51,22 @@ export async function preparar(f: File): Promise<File> {
   if (!f.size) throw new Falla('El archivo está vacío.')
   return f
 }
+const INVISIBLES = /[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF\u00AD]/g
+/** Saca los caracteres invisibles que agrega WhatsApp: pueden quedar metidos en el número de cuenta. */
+export const limpiarMensaje = (t: string) => t.replace(INVISIBLES, '').replace(/\u00A0/g, ' ').replace(/\r\n?/g, '\n').trim()
+export const mensajeAArchivo = (t: string) => new File([limpiarMensaje(t)], 'Mensaje de WhatsApp.txt', { type: 'text/plain' })
+/** Lo último que se copió: una imagen o un texto. Si el teléfono no da permiso, devuelve null y se pega a mano. */
+export async function loCopiado(): Promise<File | string | null> {
+  try {
+    if (navigator.clipboard.read) {
+      const l = await navigator.clipboard.read()
+      for (const i of l) { const m = i.types.find(t => t.startsWith('image/')); if (m) { const b = await i.getType(m); return new File([b], `Imagen de WhatsApp.${m.split('/')[1].replace('jpeg', 'jpg')}`, { type: m }) } }
+      for (const i of l) if (i.types.includes('text/plain')) return await (await i.getType('text/plain')).text()
+      return null
+    }
+    return await navigator.clipboard.readText()
+  } catch { return null }
+}
 export async function subir(f: File, yo: string) {
   const ext = f.name.split('.').pop()?.toLowerCase() ?? '', mime = f.type.startsWith('image/') ? f.type : TIPOS[ext] ?? 'application/octet-stream'
   const huella = [...new Uint8Array(await crypto.subtle.digest('SHA-256', await f.arrayBuffer()))].map(b => b.toString(16).padStart(2, '0')).join('')
