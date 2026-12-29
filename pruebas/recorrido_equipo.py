@@ -21,7 +21,7 @@ with sync_playwright() as p:
     a=persona('admin',movil=False); c=persona('importadora.demo')
     def cargar(doc,monto): M(c,'Nuevo pago'); c.set_input_files('input[type=file]:not([capture])',f'{T}/{doc}.pdf'); c.fill('#monto',monto); B(c,'Enviar pago'); ve(c,'quedó en aprobación')
     def carta(op): # administrador aprueba y envía la carta; el cliente confirma
-        M(a,'Pagos'); espera(a); a.get_by_text(op).first.click(); ve(a,'KYC simulado'); B(a,'Aprobar'); B(a,'Sí, aprobar'); ve(a,'Lista, sin subir'); a.get_by_label('Cuenta que paga').select_option(label='EMPRESA UNO LLC (Checking - *00)'); ve(a,'Cuenta elegida'); B(a,'Subir al cliente'); ve(a,'la confirme.')
+        M(a,'Pagos'); espera(a); a.get_by_text(op).first.click(); ve(a,'KYC simulado'); B(a,'Aprobar'); B(a,'Sí, aprobar'); ve(a,'Lista, sin subir'); a.get_by_label('Cuenta que paga').select_option(label='Checking - *00, EMPRESA UNO LLC'); ve(a,'Cuenta elegida'); B(a,'Subir al cliente'); ve(a,'la confirme.')
         M(c,'Operaciones'); espera(c); c.get_by_role('button',name='Revisar carta').first.click(); B(c,'Está bien, confirmar'); B(c,'Sí, autorizar el pago'); ve(c,'Confirmaste la carta')
     cargar('pro1','5000'); carta('OP-101'); espera(a); ve(a,'Copiar para el operador'); assert a.get_by_text('Tu OK').count()==0; ok('sin equipo, el circuito es el de siempre')
     # suma a Fran y a Rodo

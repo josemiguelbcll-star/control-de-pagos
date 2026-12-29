@@ -32,7 +32,7 @@ with sync_playwright() as p:
     # sin cuenta elegida no se sube la carta; se puede cargar una nueva ahí mismo
     assert a.get_by_role('button',name='Copiar para el operador',exact=True).count()==0 and a.get_by_role('button',name='Subir al cliente',exact=True).is_disabled()
     a.get_by_text('Agregar o cambiar cuentas').click(); B(a,'Agregar cuenta'); a.fill('#sn_nueva','EMPRESA TRES LLC'); a.fill('#sc_nueva','Checking - *33'); B(a,'Guardar'); ve(a,'EMPRESA TRES LLC - Checking - *33'); foto(a,'admin-cuenta-nueva')
-    a.get_by_label('Cuenta que paga').select_option(label='EMPRESA UNO LLC (Checking - *00)'); ve(a,'EMPRESA UNO LLC - Checking - *00'); a.reload(); ve(a,'EMPRESA UNO LLC - Checking - *00'); ok('elige y agrega la cuenta que paga desde la operación')
+    a.get_by_label('Cuenta que paga').select_option(label='Checking - *00, EMPRESA UNO LLC'); ve(a,'EMPRESA UNO LLC - Checking - *00'); a.reload(); ve(a,'EMPRESA UNO LLC - Checking - *00'); ok('elige y agrega la cuenta que paga desde la operación')
     espera(c); ve(c,'La carta de pago todavía no está subida'); B(a,'Subir al cliente'); ve(a,'la confirme.'); ve(a,'Se habilita cuando tu cliente confirme'); foto(a,'admin-espera-confirmacion')
     # el cliente pide una corrección y después confirma
     c.get_by_role('button',name=re.compile('^Operaciones')).click(); espera(c); ve(c,'1 espera tu respuesta'); foto(c,'cliente-aviso-carta'); B(c,'Revisar carta'); ve(c,'Revisá la carta de pago'); foto(c,'cliente-revisa-carta'); B(c,'Hay algo para corregir'); c.fill('#m_t','La cuenta que paga es otra'); B(c,'Enviar'); ve(c,'Lo que pediste')
