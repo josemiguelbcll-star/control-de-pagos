@@ -30,6 +30,13 @@ export function App() {
   const yoRef = useRef(yo); yoRef.current = yo
   const salir = useCallback(async () => { await sb.auth.signOut({ scope: 'local' }).catch(() => {}); location.hash = ''; setYo(null) }, [])
   useEffect(() => { cuandoCorte(m => { if (m === 'sesion_vencida') salir(); else ver() }); if (configurado) ver() }, [ver, salir])
+  // Al abrir la app y al ingresar, si quedó abierta una versión vieja se cambia por la nueva. Una vez por minuto como mucho, para no recargar en círculo.
+  const quien = yo === undefined ? undefined : yo?.id ?? ''
+  useEffect(() => {
+    if (quien === undefined) return
+    let v = true; hayVersionNueva().then(nueva => { if (!v || !nueva) return; try { if (Date.now() - Number(sessionStorage.getItem('recarga') ?? 0) < 60000) return; sessionStorage.setItem('recarga', String(Date.now())) } catch { return } location.reload() })
+    return () => { v = false }
+  }, [quien])
   if (!configurado) return <Marco><div className="one"><div className="head"><h2>Falta configurar</h2></div><p>Definí VITE_SUPABASE_URL y VITE_SUPABASE_KEY y volvé a compilar.</p></div></Marco>
   if (yo === undefined) return <Marco><p style={{ padding: '40px 0' }}>{error ? <>{error} <button onClick={ver}>Reintentar</button></> : 'Cargando…'}</p></Marco>
   if (!yo) return <Marco><Ingreso alEntrar={ver} /></Marco>
