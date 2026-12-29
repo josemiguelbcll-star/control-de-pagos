@@ -8,6 +8,8 @@ export const dia = (d: string | Date | null | undefined, mas = 0) => { if (!d) r
 export const hoy = (mas = 0) => dia(new Date(), mas)
 export const dmy = (iso: string) => iso.split('-').reverse().join('/')
 export const fecha = (d: string | null | undefined) => (d ? dmy(dia(d)) : '')
+/** Día y mes; suma el año solo si no es el actual. */
+export const corta = (d: string | null | undefined) => { const x = dia(d); return !x ? '' : x.slice(8) + '/' + x.slice(5, 7) + (x.slice(0, 4) === hoy().slice(0, 4) ? '' : '/' + x.slice(2, 4)) }
 export const momento = (d: string) => new Date(d).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
 export const limpio = (s?: string | null) => String(s || '').replace(/[\s.-]/g, '').toUpperCase()
 

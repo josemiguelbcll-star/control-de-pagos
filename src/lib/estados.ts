@@ -2,17 +2,17 @@ import type { Estado, Pago, Rol } from './tipos'
 import { dia, hoy, dmy } from './formato'
 
 type P = Pick<Pago, 'estado' | 'carta_ok' | 'carta_obs'>
-export type Etapa = { id: string; nombre: string; color: string; es: (p: P) => boolean }
-const E = (id: string, nombre: string, color: string, ...estados: Estado[]): Etapa => ({ id, nombre, color, es: p => estados.includes(p.estado) })
+export type Etapa = { id: string; nombre: string; corto?: string; es: (p: P) => boolean }
+const E = (id: string, nombre: string, ...estados: Estado[]): Etapa => ({ id, nombre, es: p => estados.includes(p.estado) })
 /** La carta está subida y el cliente todavía no dijo nada. */
 export const porConfirmar = (p: P) => p.estado === 'carta' && !p.carta_ok && !p.carta_obs
 export const cartaObservada = (p: P) => p.estado === 'carta' && !p.carta_ok && !!p.carta_obs
 export const paraPagar = (p: P) => p.estado === 'carta' && !!p.carta_ok
-const FIN: Etapa[] = [E('aprobado', 'Aprobado', '#7fd0d2', 'aprobada'), { id: 'confirmar', nombre: 'Carta por confirmar', color: '#ffc9bd', es: p => porConfirmar(p) || cartaObservada(p) }, { id: 'curso', nombre: 'Pago en curso', color: '#35a3aa', es: paraPagar }, E('swift', 'SWIFT subido', '#fff', 'cerrada'), E('rechazado', 'Rechazado', '#e0668b', 'rechazada')]
+const FIN: Etapa[] = [E('aprobado', 'Aprobado', 'aprobada'), { id: 'confirmar', nombre: 'Carta por confirmar', corto: 'Confirmar carta', es: p => porConfirmar(p) || cartaObservada(p) }, { id: 'curso', nombre: 'Pago en curso', es: paraPagar }, E('swift', 'SWIFT subido', 'cerrada'), E('rechazado', 'Rechazado', 'rechazada')]
 export const etapas = (rol: Rol, conFinales = false): Etapa[] => rol === 'admin'
-  ? [E('aprobar', 'Por aprobar', '#ffc9bd', 'en_revision'), { id: 'carta', nombre: 'Carta sin subir', color: '#e9a5b9', es: p => p.estado === 'aprobada' || cartaObservada(p) }, { id: 'confirma', nombre: 'Confirma el cliente', color: '#7fd0d2', es: porConfirmar }, { id: 'swift', nombre: 'Para pagar', color: '#35a3aa', es: p => paraPagar(p) || p.estado === 'incidente' }, E('fin', 'Terminadas', '#fff', 'cerrada'), E('devueltas', 'Devueltas', '#e0668b', 'observada'), E('rechazadas', 'Rechazadas', '#e0668b', 'rechazada')]
-  : rol === 'cliente' ? [...(conFinales ? [E('enviar', 'Por enviar', '#ffc9bd', 'por_enviar', 'corregir')] : []), E('aprobacion', 'En aprobación', '#8fa9aa', 'en_revision', 'observada'), ...FIN]
-  : [E('revision', 'En revisión', '#8fa9aa', 'por_enviar', 'corregir', 'en_revision', 'observada'), E('proceso', 'En proceso', '#7fd0d2', 'aprobada'), E('carta', 'Carta de pago', '#35a3aa', 'carta'), E('swift', 'SWIFT', '#fff', 'cerrada'), E('rechazado', 'Rechazado', '#e0668b', 'rechazada')]
+  ? [E('aprobar', 'Por aprobar', 'en_revision'), { id: 'carta', nombre: 'Carta sin subir', corto: 'Subir la carta', es: p => p.estado === 'aprobada' || cartaObservada(p) }, { id: 'confirma', nombre: 'Confirma el cliente', corto: 'Confirma cliente', es: porConfirmar }, { id: 'swift', nombre: 'Para pagar', es: p => paraPagar(p) || p.estado === 'incidente' }, E('fin', 'Terminadas', 'cerrada'), E('devueltas', 'Devueltas', 'observada'), E('rechazadas', 'Rechazadas', 'rechazada')]
+  : rol === 'cliente' ? [...(conFinales ? [E('enviar', 'Por enviar', 'por_enviar', 'corregir')] : []), E('aprobacion', 'En aprobación', 'en_revision', 'observada'), ...FIN]
+  : [E('revision', 'En revisión', 'por_enviar', 'corregir', 'en_revision', 'observada'), E('proceso', 'En proceso', 'aprobada'), E('carta', 'Carta de pago', 'carta'), E('swift', 'SWIFT', 'cerrada'), E('rechazado', 'Rechazado', 'rechazada')]
 
 /** Texto y aspecto del estado. El círculo se llena a medida que avanza el pago. */
 export function etiqueta(p: P, rol: Rol): [string, string] {
@@ -27,14 +27,16 @@ export function etiqueta(p: P, rol: Rol): [string, string] {
   return [t.nombre, { enviar: 's1', aprobacion: 's0', revision: 's0', aprobado: 's2', proceso: 's2', carta: 's3', curso: 's3', swift: 's4', rechazado: 'h0' }[t.id]!]
 }
 
-export type Filtros = { cliente: string; beneficiario: string; por: 'inicio' | 'aprobado' | 'carta_en' | 'swift_en'; periodo: 'todo' | 'hoy' | '7' | 'mes' | 'rango'; desde: string; hasta: string }
-export const SIN: Filtros = { cliente: '', beneficiario: '', por: 'inicio', periodo: 'todo', desde: '', hasta: '' }
-export const hayFiltros = (f: Filtros) => !!f.cliente || !!f.beneficiario || f.periodo !== 'todo'
+export type Filtros = { cliente: string; beneficiario: string; por: 'inicio' | 'aprobado' | 'carta_en' | 'swift_en'; periodo: 'todo' | 'hoy' | '7' | 'mes' | 'rango'; desde: string; hasta: string; q: string }
+export const SIN: Filtros = { cliente: '', beneficiario: '', por: 'inicio', periodo: 'todo', desde: '', hasta: '', q: '' }
+const plano = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+export const hayFiltros = (f: Filtros) => !!f.q.trim() || !!f.cliente || !!f.beneficiario || f.periodo !== 'todo'
 /** Fecha por la que se ordena: para el administrador, cuando le llegó; para el cliente, cuando se cargó. */
 export const fechaDe = (p: Pago, por: Filtros['por'], rol: Rol) => dia(por === 'inicio' ? (rol === 'admin' ? p.recibido : p.cargado) : p[por])
 export function filtrar(l: Pago[], f: Filtros, rol: Rol) {
-  const a = f.periodo === 'hoy' ? hoy() : f.periodo === '7' ? hoy(-6) : f.periodo === 'mes' ? hoy().slice(0, 8) + '01' : f.desde, b = f.periodo === 'rango' ? f.hasta : hoy()
+  const a = f.periodo === 'hoy' ? hoy() : f.periodo === '7' ? hoy(-6) : f.periodo === 'mes' ? hoy().slice(0, 8) + '01' : f.desde, b = f.periodo === 'rango' ? f.hasta : hoy(), q = plano(f.q.trim())
   return l.filter(p => {
+    if (q && !plano([p.beneficiario, p.cliente, p.final, p.codigo, p.ref].filter(Boolean).join(' ')).includes(q)) return false
     if (f.cliente === 'propias' ? p.final_id : f.cliente && p.cliente_id !== f.cliente && p.final_id !== f.cliente) return false
     if (f.beneficiario && p.beneficiario !== f.beneficiario) return false
     if (f.periodo === 'todo') return true
@@ -54,3 +56,13 @@ export const PENDIENTES = [
 ]
 export const diasDesde = (d?: string | null) => (d ? Math.max(0, Math.round((+new Date(hoy() + 'T12:00') - +new Date(dia(d) + 'T12:00')) / 864e5)) : 0)
 export const cuantosPendientes = (l: Pago[]) => { const v = l.filter(p => !p.eliminado); return PENDIENTES.reduce((n, x) => n + v.filter(x.es).length, 0) }
+
+/** El próximo paso de cada pago, si le toca a quien mira. Siempre lleva a la ficha, donde se revisa antes de decidir. */
+export function meToca(p: Pago, rol: Rol): string | null {
+  const e = p.estado
+  if (rol === 'admin') return e === 'en_revision' ? 'Revisar pago' : e === 'aprobada' ? 'Subir carta' : cartaObservada(p) ? 'Corregir carta' : paraPagar(p) ? 'Subir SWIFT' : e === 'incidente' ? 'Revisar SWIFT' : null
+  if (rol === 'cliente') return porConfirmar(p) ? 'Revisar carta' : e === 'por_enviar' ? 'Revisar y enviar' : e === 'observada' ? 'Corregir pago' : null
+  return e === 'corregir' ? 'Corregir pago' : null
+}
+/** Desde cuándo está parado en el paso actual. Vacío cuando ya terminó o no se sabe. */
+export const paradoDesde = (p: Pago) => p.estado === 'en_revision' ? p.recibido ?? p.cargado : p.estado === 'por_enviar' ? p.cargado : p.estado === 'aprobada' ? p.aprobado : p.estado === 'carta' ? (cartaObservada(p) ? null : p.carta_ok ?? p.carta_en) : p.estado === 'incidente' ? p.aprobado : null

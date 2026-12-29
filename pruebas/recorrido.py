@@ -35,7 +35,7 @@ with sync_playwright() as p:
     a.get_by_label('Cuenta que paga').select_option(label='EMPRESA UNO LLC (Checking - *00)'); ve(a,'EMPRESA UNO LLC - Checking - *00'); a.reload(); ve(a,'EMPRESA UNO LLC - Checking - *00'); ok('elige y agrega la cuenta que paga desde la operación')
     espera(c); ve(c,'La carta de pago todavía no está subida'); B(a,'Subir al cliente'); ve(a,'la confirme.'); ve(a,'Se habilita cuando tu cliente confirme'); foto(a,'admin-espera-confirmacion')
     # el cliente pide una corrección y después confirma
-    c.get_by_role('button',name=re.compile('^Operaciones')).click(); espera(c); ve(c,'Confirmá la carta de OP-101'); foto(c,'cliente-aviso-carta'); B(c,'Revisar'); ve(c,'Revisá la carta de pago'); foto(c,'cliente-revisa-carta'); B(c,'Hay algo para corregir'); c.fill('#m_t','La cuenta que paga es otra'); B(c,'Enviar'); ve(c,'Lo que pediste')
+    c.get_by_role('button',name=re.compile('^Operaciones')).click(); espera(c); ve(c,'1 espera tu respuesta'); foto(c,'cliente-aviso-carta'); B(c,'Revisar carta'); ve(c,'Revisá la carta de pago'); foto(c,'cliente-revisa-carta'); B(c,'Hay algo para corregir'); c.fill('#m_t','La cuenta que paga es otra'); B(c,'Enviar'); ve(c,'Lo que pediste')
     espera(a); ve(a,'pide corregir la carta'); foto(a,'admin-carta-observada'); B(a,'Corregir la carta'); B(a,'Subir al cliente'); ve(a,'la confirme.'); espera(c); B(c,'Está bien, confirmar'); ve(c,'¿Autorizás el pago de USD 5.536,00?'); c.get_by_role('alertdialog').scroll_into_view_if_needed(); foto(c,'cliente-autoriza'); B(c,'Sí, autorizar el pago'); ve(c,'Confirmaste la carta'); espera(a); ve(a,'Confirmada por Importadora Demo'); foto(a,'admin-confirmada'); ok('el cliente pide corregir la carta y después autoriza el pago')
     B(a,'Copiar para el operador'); ve(a,'Ya los copiaste'); t=a.evaluate('navigator.clipboard.readText()'); assert 'MONTO: USD 5,536.00' in t and 'Pagar desde: EMPRESA UNO' in t,t; ok('copia los datos para el operador')
     with c.expect_download() as d: B(c,'Descargar carta de pago')
@@ -52,7 +52,12 @@ with sync_playwright() as p:
     # devolver, corregir, rechazar, pendientes, exportar
     c.get_by_role('button',name='Nuevo pago').first.click(); c.set_input_files('input[type=file]:not([capture])',T+'/proforma.pdf'); c.fill('#monto','18450'); B(c,'Enviar pago'); ve(c,'OP-102')
     a.get_by_role('button',name=re.compile('^Pendientes')).click(); espera(a); ve(a,'Te falta 1 cosa'); foto(a,'admin-pendientes'); B(a,'Revisar'); ve(a,'ya se usó en OP-101'); B(a,'Devolver'); a.fill('#m_t','Falta la proforma firmada'); B(a,'Devolver'); ve(a,'Esperando la corrección'); espera(c); c.get_by_text('OP-102').first.click(); ve(c,'Falta la proforma firmada'); B(c,'Subir otro documento'); c.set_input_files('input[type=file]:not([capture])',T+'/proforma.pdf'); c.fill('#monto','100'); B(c,'Enviar pago'); ve(c,'quedó en aprobación'); ok('devolver y corregir')
-    a.get_by_role('button',name='Pagos',exact=True).click(); espera(a); B(a,'Descargar')
+    # el listado: recorrido, búsqueda y Excel del cliente
+    c.get_by_role('button',name=re.compile('^Operaciones')).click(); espera(c); ve(c,'2 operaciones'); r=c.locator('.ruta button'); assert r.count()==5; assert c.locator('.pago').count()==2; r.nth(4).click(); ve(c,'1 operación'); assert c.locator('.pago').count()==1; foto(c,'cliente-filtrado'); B(c,'Ver todos')
+    c.fill('#f_q','ferreteria'); ve(c,'1 operación'); c.fill('#f_q','zzz'); ve(c,'Ningún pago coincide'); foto(c,'cliente-sin-resultados'); B(c,'Ver todos'); ve(c,'2 operaciones'); assert 'termina en' in c.locator('.pago').nth(1).inner_text()
+    with c.expect_download() as d: B(c,'Excel')
+    d.value.save_as(T+'/listado.xlsx'); B(c,'Primero los nuevos'); ve(c,'Primero los viejos'); assert 'OP-101' in c.locator('.pago').first.inner_text(); ok('recorrido, búsqueda y Excel del cliente')
+    a.get_by_role('button',name='Pagos',exact=True).click(); espera(a); foto(a,'admin-lista-final'); a.set_viewport_size({'width':390,'height':844}); foto(a,'admin-lista-celular'); a.set_viewport_size({'width':1280,'height':860}); B(a,'Descargar')
     with a.expect_download() as d: B(a,'Descargar Excel')
     d.value.save_as(T+'/x.xlsx')
     with a.expect_download() as d: B(a,'Descargar PDF')

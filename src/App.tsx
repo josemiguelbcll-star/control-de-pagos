@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { configurado, cuandoCorte, rpc, sb } from './lib/api'
-import { cuantosPendientes, type Filtros, porConfirmar, SIN } from './lib/estados'
+import { cuantosPendientes, type Filtros, meToca, SIN } from './lib/estados'
 import { hoy } from './lib/formato'
 import type { Cuenta, Detalle, Novedad, Pago, Sociedad, Yo } from './lib/tipos'
 import { Contexto, type Ctx, Mal, useApp, Volver } from './ui'
@@ -40,7 +40,7 @@ const Marco = ({ children }: { children: React.ReactNode }) => <><header><div cl
 
 function Adentro({ yo, salir, verYo }: { yo: Yo; salir: () => void; verYo: () => void }) {
   const admin = yo.rol === 'admin', [ruta, setRuta] = useState(partes), [pagos, setPagos] = useState<Pago[]>([]), [cuentas, setCuentas] = useState<Cuenta[]>([]), [novedades, setNovedades] = useState<Novedad[]>([]), [sociedades, setSociedades] = useState<Sociedad[]>([]), [cargando, setCargando] = useState(true), [error, setError] = useState('')
-  const [filtros, setFiltros] = useState<Filtros>(SIN), [pestana, setPestana] = useState('todas'), [asc, setAsc] = useState(true), [aviso, setAviso] = useState(''), [vueltas, setVueltas] = useState(0), reloj = useRef(0), pedido = useRef(0)
+  const [filtros, setFiltros] = useState<Filtros>(SIN), [pestana, setPestana] = useState('todas'), [asc, setAsc] = useState(false), [aviso, setAviso] = useState(''), [vueltas, setVueltas] = useState(0), reloj = useRef(0), pedido = useRef(0)
   const refrescar = useCallback(async () => {
     const n = ++pedido.current
     try {
@@ -57,17 +57,18 @@ function Adentro({ yo, salir, verYo }: { yo: Yo; salir: () => void; verYo: () =>
   const inicio = 'operaciones', sec = ruta[0] ?? inicio, sinLeer = novedades.filter(n => !n.leida).length
   const ctx = useMemo<Ctx>(() => ({ yo, pagos, cuentas, novedades, sociedades, ruta, ir, cargando, filtros, ponerFiltros, pestana, ponerPestana: setPestana, asc, ponerAsc: setAsc, avisar, refrescar }), [yo, pagos, cuentas, novedades, sociedades, ruta, ir, cargando, filtros, ponerFiltros, pestana, asc, avisar, refrescar])
   const menu: [string, string, string, number, boolean][] = admin ? [['operaciones', ICONO.lista, 'Pagos', 0, sec === 'operaciones'], ['pendientes', ICONO.doc, 'Pendientes', cuantosPendientes(pagos), sec === 'pendientes'], ['cta', ICONO.saldo, 'Cta. corriente', 0, sec === 'cta'], ['cuentas', ICONO.gente, 'Clientes', 0, sec === 'cuentas']]
-    : [['operaciones', ICONO.lista, 'Operaciones', yo.rol === 'cliente' ? pagos.filter(p => p.estado === 'por_enviar' || porConfirmar(p)).length : 0, sec === 'operaciones'], ['nuevo', ICONO.subir, 'Nuevo pago', 0, sec === 'nuevo'], ...(yo.puede_abrir ? [['clientes', ICONO.gente, 'Mis clientes', 0, sec === 'clientes' || sec === 'cuentas'] as [string, string, string, number, boolean]] : [])]
+    : [['operaciones', ICONO.lista, 'Operaciones', pagos.filter(p => meToca(p, yo.rol)).length, sec === 'operaciones'], ['nuevo', ICONO.subir, 'Nuevo pago', 0, sec === 'nuevo'], ...(yo.puede_abrir ? [['clientes', ICONO.gente, 'Mis clientes', 0, sec === 'clientes' || sec === 'cuentas'] as [string, string, string, number, boolean]] : [])]
+  const sinDatos = !!error && !vueltas && sec === 'operaciones' && !ruta[1]
   const abrir = (r: string) => { setFiltros(SIN); setPestana('todas'); ir(r) }, n = admin ? 'Administrador' : yo.nombre, cuenta = useRef<HTMLDetailsElement>(null)
   useEffect(() => { const f = (e: MouseEvent) => { if (cuenta.current?.open && !cuenta.current.contains(e.target as Node)) cuenta.current.open = false }; document.addEventListener('click', f); return () => document.removeEventListener('click', f) }, [])
   const pantalla = sec === 'clave' ? <CambiarClave yo={yo} alTerminar={() => { avisar('Contraseña guardada'); ir(inicio); verYo() }} alSalir={() => ir(inicio)} />
     : sec === 'novedades' ? <Novedades /> : sec === 'operaciones' && ruta[1] ? <Ficha key={ruta[1]} id={ruta[1]} vueltas={vueltas} />
     : sec === 'nuevo' && !admin ? <NuevoPago key={ruta[1] ?? ''} corrige={ruta[1]} /> : sec === 'pendientes' && admin ? <Pendientes /> : sec === 'clientes' && yo.puede_abrir ? <MisClientes /> : sec === 'cta' && admin ? <CuentaCorriente key={ruta[1] ?? ''} id={ruta[1]} /> : sec === 'cuentas' && (admin || yo.puede_abrir) ? <Cuentas id={ruta[1]} /> : <Operaciones />
   return <Contexto.Provider value={ctx}><header><div className="wrap"><Marca />
-    <div id="menu" role="navigation" aria-label="Secciones">{menu.map(([r, d, t, q, on]) => <button key={r} aria-pressed={on} onClick={() => abrir(r)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>{t}{q > 0 && <b>{q}</b>}</button>)}</div>
+    <div id="menu" role="navigation" aria-label="Secciones">{menu.map(([r, d, t, q, on]) => <button key={r} className={r === 'nuevo' ? 'mas' : ''} aria-pressed={on} onClick={() => abrir(r)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>{t}{q > 0 && <b>{q}</b>}</button>)}</div>
     <div id="who"><button className="bell" aria-pressed={sec === 'novedades'} aria-label={'Novedades' + (sinLeer ? `, ${sinLeer} sin leer` : '')} onClick={() => ir('novedades')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.500 2h-15zM10 21.500h4" /></svg>{sinLeer > 0 && <b>{sinLeer}</b>}</button>
       <details ref={cuenta}><summary aria-label={'Tu cuenta: ' + n}><span className="nm">{n}</span><i>{n.split(' ').slice(0, 2).map(x => x[0]).join('').toUpperCase()}</i></summary><div className="pop"><div><strong style={{ fontWeight: 600 }}>{n}</strong>{yo.de && <><br /><span className="s">Cliente de {yo.de}</span></>}</div><button onClick={() => { cuenta.current!.open = false; ir('clave') }}>Cambiar contraseña</button><button onClick={salir}>Salir</button></div></details></div>
-  </div></header><main className="wrap">{error && <div className="alert" role="alert" style={{ marginTop: 14 }}><span>{error} Los datos pueden no estar actualizados.</span></div>}{pantalla}</main><div id="live" role="status" aria-live="polite" className={aviso ? 'on' : ''}>{aviso}</div></Contexto.Provider>
+  </div></header><main className="wrap">{error && !(sinDatos) && <div className="alert" role="alert" style={{ marginTop: 14 }}><span>{error} Los datos pueden no estar actualizados.</span></div>}{sinDatos ? <div className="aviso" role="alert"><h2>No pudimos cargar los pagos</h2><p>{error} Tus pagos no cambiaron.</p><button className="go" onClick={() => { setCargando(true); setError(''); refrescar() }}>Reintentar</button></div> : pantalla}</main><div id="live" role="status" aria-live="polite" className={aviso ? 'on' : ''}>{aviso}</div></Contexto.Provider>
 }
 
 function Ficha({ id, vueltas }: { id: string; vueltas: number }) {

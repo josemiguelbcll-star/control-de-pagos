@@ -3,7 +3,7 @@ export type Estado = 'por_enviar' | 'corregir' | 'en_revision' | 'observada' | '
 export type Yo = { id: string; rol: Rol; nombre: string; usuario: string; puede_abrir: boolean; debe_cambiar: boolean; segundo_factor: boolean; de: string | null }
 export type Datos = Record<'beneficiary' | 'address' | 'street' | 'city' | 'province' | 'country' | 'bank' | 'bankAddress' | 'bankCity' | 'bankCountry' | 'account' | 'swift' | 'bankCode' | 'intermediary' | 'ref', string> & { holderType?: 'empresa' | 'persona' | 'dudoso' }
 export type Pago = {
-  id: string; codigo: string; num: number; monto: number; moneda: string; estado: Estado; beneficiario: string; ref: string; leyendo: boolean
+  id: string; codigo: string; num: number; monto: number; moneda: string; estado: Estado; beneficiario: string; ref: string; leyendo: boolean; plaza?: string; cuenta?: string
   cargado: string; recibido?: string | null; aprobado: string | null; carta_en: string | null; swift_en: string | null
   final_id?: string | null; final?: string | null; ver_carta?: boolean; ver_swift?: boolean; hay_carta?: boolean; carta_ok?: string | null; carta_ok_por?: string; carta_obs?: string; hay_swift?: boolean
   cliente_id?: string; cliente?: string; titular?: string; eliminado?: string | null; eliminado_por?: string | null; sociedad_id?: string | null; fecha_envio?: string | null; version?: number; swift_estado?: string | null

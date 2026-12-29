@@ -1,5 +1,6 @@
 import { datosGiro, dmy, fecha, momento, totales, us } from './formato'
-import type { CartaDatos, Datos, Pago } from './tipos'
+import { etiqueta } from './estados'
+import type { CartaDatos, Datos, Pago, Rol } from './tipos'
 import { Falla } from './api'
 
 export type Exportado = Pago & { datos: Datos; sociedad: string | null }
@@ -16,6 +17,14 @@ export async function excel(l: Exportado[], nombre: string) {
     { sheet: 'Transferencias', columns: cols.map(c => ({ width: c[1] })), stickyRowsCount: 1, data: [cols.map(c => tit(c[0])), ...l.map(p => cols.map(c => cel(c[2](p))))] },
     { sheet: 'Totales', columns: [{ width: 10 }, { width: 14 }, { width: 18 }], data: [['Moneda', 'Operaciones', 'Total'].map(tit), ...totales(l).map(([m, n]) => [cel(m), { value: l.filter(p => p.moneda === m).length, type: Number }, cel(n)])] },
   ] as any).toBlob()
+  bajar(b, nombre + '.xlsx')
+}
+
+/** El listado tal como se ve en pantalla. No trae datos bancarios completos. */
+export async function excelListado(l: Pago[], rol: Rol, nombre: string) {
+  const { default: escribir } = await import('write-excel-file/browser')
+  const cols: [string, number, (p: Pago) => string | number][] = [['Fecha', 13, p => fecha(p.cargado)], ['Operación', 12, p => p.codigo], ...(l.some(p => p.final) ? [['Cliente final', 26, (p: Pago) => p.final ?? ''] as [string, number, (p: Pago) => string]] : []), ['Beneficiario', 38, p => p.beneficiario], ['Ciudad del banco', 22, p => p.plaza ?? ''], ['Cuenta termina en', 18, p => p.cuenta ?? ''], ['Moneda', 9, p => p.moneda], ['Monto', 15, p => p.monto], ['Estado', 24, p => etiqueta(p, rol)[0]], ['Referencia', 20, p => p.ref], ['Aprobado', 13, p => fecha(p.aprobado)], ['Carta', 13, p => fecha(p.carta_en)], ['SWIFT', 13, p => fecha(p.swift_en)]]
+  const b = await escribir([{ sheet: 'Pagos', columns: cols.map(c => ({ width: c[1] })), stickyRowsCount: 1, data: [cols.map(c => ({ value: c[0], type: String, fontWeight: 'bold' })), ...l.map(p => cols.map(c => { const v = c[2](p); return typeof v === 'number' ? { value: v, type: Number, format: '#,##0.00' } : { value: v || null, type: String } }))] }] as any).toBlob()
   bajar(b, nombre + '.xlsx')
 }
 

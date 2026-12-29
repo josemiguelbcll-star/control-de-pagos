@@ -37,6 +37,10 @@ describe('aislamiento', () => {
     expect(t).not.toMatch(/interno":\{|kyc|riesgo|holderType|titular|persona|advertencias|Primera vez/)
     expect(JSON.stringify(await ver(x.admin, id))).toMatch(/riesgo/)
   })
+  it('el listado trae la ciudad del banco y solo los últimos 4 de la cuenta', async () => {
+    const id = await enviar(x.a); await leer(id); const [p] = await x.como(x.a)('listar_pagos'), n = LECTURA.account.replace(/[\s.-]/g, '').toUpperCase()
+    expect(p.cuenta).toBe(n.slice(-4)); expect(p.plaza).toBe(LECTURA.bankCity ?? ''); expect(JSON.stringify(p)).not.toContain(n)
+  })
   it('un cliente no puede hacer lo del administrador', async () => {
     const id = await enviar(x.a); await leer(id)
     for (const [f, a] of [['aprobar_pago', { p_version: 1 }], ['rechazar_pago', {}], ['devolver_pago', { p_mensaje: 'hola que tal' }], ['modificar_pago', { p_monto: 1, p_moneda: 'USD', p_datos: {} }], ['aceptar_swift', {}], ['marcar_copiado', {}], ['restaurar_pago', {}]] as const)
