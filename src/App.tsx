@@ -12,10 +12,11 @@ import { FichaAdmin } from './pantallas/FichaAdmin'
 import { Pendientes } from './pantallas/Pendientes'
 import { MisClientes } from './pantallas/MisClientes'
 import { Cuentas } from './pantallas/Cuentas'
+import { CuentaCorriente } from './pantallas/CuentaCorriente'
 import { Novedades } from './pantallas/Novedades'
 
 const partes = () => location.hash.replace(/^#\/?/, '').split('/').filter(Boolean)
-const ICONO = { lista: 'M4 6h16M4 12h16M4 18h10', doc: 'M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 17h4', gente: 'M5.5 8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M2.5 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3.200 2.700 3.500 5.500', subir: 'M12 16V4M7 9l5-5 5 5M4 15v5h16v-5' }
+const ICONO = { saldo: 'M4 7h13l3 3v9H4zM4 7l10-3v3M15.500 13.500h4.500', lista: 'M4 6h16M4 12h16M4 18h10', doc: 'M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 17h4', gente: 'M5.5 8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M2.5 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3.200 2.700 3.500 5.500', subir: 'M12 16V4M7 9l5-5 5 5M4 15v5h16v-5' }
 
 export function App() {
   const [yo, setYo] = useState<Yo | null | undefined>(undefined), [error, setError] = useState('')
@@ -55,13 +56,13 @@ function Adentro({ yo, salir, verYo }: { yo: Yo; salir: () => void; verYo: () =>
   const ponerFiltros = useCallback((f: Partial<Filtros>) => setFiltros(a => { const n = { ...a, ...f }; if (n.periodo === 'rango' && !n.desde && f.periodo) { n.desde = hoy().slice(0, 8) + '01'; n.hasta = hoy() } return n }), [])
   const inicio = 'operaciones', sec = ruta[0] ?? inicio, sinLeer = novedades.filter(n => !n.leida).length
   const ctx = useMemo<Ctx>(() => ({ yo, pagos, cuentas, novedades, sociedades, ruta, ir, cargando, filtros, ponerFiltros, pestana, ponerPestana: setPestana, asc, ponerAsc: setAsc, avisar, refrescar }), [yo, pagos, cuentas, novedades, sociedades, ruta, ir, cargando, filtros, ponerFiltros, pestana, asc, avisar, refrescar])
-  const menu: [string, string, string, number, boolean][] = admin ? [['operaciones', ICONO.lista, 'Pagos', 0, sec === 'operaciones'], ['pendientes', ICONO.doc, 'Pendientes', cuantosPendientes(pagos), sec === 'pendientes'], ['cuentas', ICONO.gente, 'Clientes', 0, sec === 'cuentas']]
+  const menu: [string, string, string, number, boolean][] = admin ? [['operaciones', ICONO.lista, 'Pagos', 0, sec === 'operaciones'], ['pendientes', ICONO.doc, 'Pendientes', cuantosPendientes(pagos), sec === 'pendientes'], ['cta', ICONO.saldo, 'Cta. corriente', 0, sec === 'cta'], ['cuentas', ICONO.gente, 'Clientes', 0, sec === 'cuentas']]
     : [['operaciones', ICONO.lista, 'Operaciones', yo.rol === 'cliente' ? pagos.filter(p => p.estado === 'por_enviar' || porConfirmar(p)).length : 0, sec === 'operaciones'], ['nuevo', ICONO.subir, 'Nuevo pago', 0, sec === 'nuevo'], ...(yo.puede_abrir ? [['clientes', ICONO.gente, 'Mis clientes', 0, sec === 'clientes' || sec === 'cuentas'] as [string, string, string, number, boolean]] : [])]
   const abrir = (r: string) => { setFiltros(SIN); setPestana('todas'); ir(r) }, n = admin ? 'Administrador' : yo.nombre, cuenta = useRef<HTMLDetailsElement>(null)
   useEffect(() => { const f = (e: MouseEvent) => { if (cuenta.current?.open && !cuenta.current.contains(e.target as Node)) cuenta.current.open = false }; document.addEventListener('click', f); return () => document.removeEventListener('click', f) }, [])
   const pantalla = sec === 'clave' ? <CambiarClave yo={yo} alTerminar={() => { avisar('Contraseña guardada'); ir(inicio); verYo() }} alSalir={() => ir(inicio)} />
     : sec === 'novedades' ? <Novedades /> : sec === 'operaciones' && ruta[1] ? <Ficha key={ruta[1]} id={ruta[1]} vueltas={vueltas} />
-    : sec === 'nuevo' && !admin ? <NuevoPago key={ruta[1] ?? ''} corrige={ruta[1]} /> : sec === 'pendientes' && admin ? <Pendientes /> : sec === 'clientes' && yo.puede_abrir ? <MisClientes /> : sec === 'cuentas' && (admin || yo.puede_abrir) ? <Cuentas id={ruta[1]} /> : <Operaciones />
+    : sec === 'nuevo' && !admin ? <NuevoPago key={ruta[1] ?? ''} corrige={ruta[1]} /> : sec === 'pendientes' && admin ? <Pendientes /> : sec === 'clientes' && yo.puede_abrir ? <MisClientes /> : sec === 'cta' && admin ? <CuentaCorriente key={ruta[1] ?? ''} id={ruta[1]} /> : sec === 'cuentas' && (admin || yo.puede_abrir) ? <Cuentas id={ruta[1]} /> : <Operaciones />
   return <Contexto.Provider value={ctx}><header><div className="wrap"><Marca />
     <div id="menu" role="navigation" aria-label="Secciones">{menu.map(([r, d, t, q, on]) => <button key={r} aria-pressed={on} onClick={() => abrir(r)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>{t}{q > 0 && <b>{q}</b>}</button>)}</div>
     <div id="who"><button className="bell" aria-pressed={sec === 'novedades'} aria-label={'Novedades' + (sinLeer ? `, ${sinLeer} sin leer` : '')} onClick={() => ir('novedades')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.500 2h-15zM10 21.500h4" /></svg>{sinLeer > 0 && <b>{sinLeer}</b>}</button>

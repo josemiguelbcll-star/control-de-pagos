@@ -22,3 +22,11 @@ export type Detalle = Pago & { datos: Datos; mensaje: string; mensaje_final: str
 export type Cuenta = { id: string; rol: Rol; cliente_id: string | null; nombre: string; contacto: string; usuario: string; puede_abrir: boolean; activo: boolean; debe_cambiar: boolean; bloqueado: boolean; ultimo_ingreso: string | null; sin_acceso: boolean; operaciones: number; historial: { en: string; quien: string; accion: string }[] }
 export type Novedad = { id: number; pago_id: string; codigo: string; titulo: string; detalle: string; en: string; leida: boolean; abre: boolean; beneficiario: string; monto: number; moneda: string }
 export type Sociedad = { id: string; nombre: string; cuenta: string; activa: boolean }
+
+// ---------- cuenta corriente (solo administrador) ----------
+export type Clase = 'ingreso' | 'cable' | 'ajuste'
+export type Costo = { usa_cupo: boolean; pct: number; comision: number; fijo: number; total: number }
+export type Movimiento = { id: string; fecha: string; clase: Clase; concepto: string; nota: string; pago_id: string | null; codigo: string | null; moneda_pago: string | null; monto: number; pct: number; comision: number; fijo: number; neto: number; cupo: number; usa_cupo: boolean; comprobante: { ruta: string; nombre: string; mime: string } | null; anulado: string | null; anulado_motivo: string; editado: string | null; saldo: number }
+export type Fuera = { id: string; codigo: string; beneficiario: string; monto: number; moneda: string; salio: boolean; swift_en: string | null; costo: Costo | null }
+export type CuentaCte = { id: string; nombre: string; comision: number; fijo: number; fijo_hasta: number; cerrada_hasta: string | null; saldo: number; comprometido: number; cupo_libre: number; fuera: Fuera[]; movimientos: Movimiento[] }
+export type ResumenCta = { id: string; nombre: string; saldo: number; comprometido: number; ultimo: string | null }

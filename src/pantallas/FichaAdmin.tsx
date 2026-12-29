@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { rpc, servidor } from '../lib/api'
 import { controles } from '../lib/controles'
 import { CAMPOS, CAMPOS_CARTA, datosGiro, enLetras, fmt, leerMonto, limpio, momento, textoGiro, TITULAR } from '../lib/formato'
-import type { Datos, Detalle, Kyc } from '../lib/tipos'
+import type { Costo, Datos, Detalle, Kyc } from '../lib/tipos'
 import { Archivo, Confirmar, Entre, Fechas, Mal, Mensaje, Tag, useAccion, useApp } from '../ui'
 import { Carta, Swift } from './Documentos'
 
@@ -28,6 +28,7 @@ export function FichaAdmin({ p, recargar }: { p: Detalle; recargar: () => Promis
     <Fechas p={p} rol="admin" todas /></section>
 
   const der = <>
+    {rev && modo !== 'editar' && <SaldoCliente p={p} />}
     {rev && modo !== 'editar' && <section className="card stackv"><h3>{ck.length ? (ck.length === 1 ? '1 advertencia' : ck.length + ' advertencias') : 'Sin advertencias'}</h3>
       {ck.map((c, k) => <div key={k} className={'alert ' + (c.persona ? 'big' : c.grave ? 'block' : '')}><span>{c.texto}</span>{c.persona && d.holderType === 'dudoso' && <div><button disabled={ocupado} onClick={() => hacer(() => rpc('modificar_pago', { p_id: p.id, p_monto: p.monto, p_moneda: p.moneda, p_datos: { ...d, holderType: 'empresa' } }))}>Es una empresa</button></div>}</div>)}
       {i.lectura_estado === 'error' && !i.corregido && <div><button onClick={() => hacer(() => servidor('leer', { id: p.id, reintento: true }))}>Volver a leer</button></div>}
@@ -46,6 +47,14 @@ export function FichaAdmin({ p, recargar }: { p: Detalle; recargar: () => Promis
     {d.beneficiary && d.holderType === 'empresa' && <FichaKyc k={i.kyc} estado={kyc} buscar={() => buscarKyc(true)} />}
     <Historia p={p} /></>
   return <Marco volver={() => history.length > 1 ? history.back() : ir('operaciones')} izq={izq} der={der} />
+}
+/** Antes de aprobar: si al cliente le alcanza. Aparece solo si se le lleva cuenta corriente. */
+function SaldoCliente({ p }: { p: Detalle }) {
+  const { ir } = useApp(), [s, setS] = useState<{ saldo: number; comprometido: number; costo: Costo | null; usada: boolean } | null>(null)
+  useEffect(() => { let v = true; rpc<any>('saldo_para_pago', { p_pago: p.id }).then(x => v && setS(x), () => {}); return () => { v = false } }, [p.id, p.version])
+  if (!s?.usada) return null
+  const libre = s.saldo - s.comprometido, queda = s.costo ? libre - s.costo.total : null
+  return <section className={queda != null && queda < 0 ? 'alert' : 'card'} style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between' }}><span><strong style={{ fontWeight: 600 }}>{queda == null ? `Saldo disponible: ${fmt(libre, 'USD')}` : queda < 0 ? `A ${p.cliente} le faltan ${fmt(-queda, 'USD')} para cubrir este pago` : `Con este pago, a ${p.cliente} le quedan ${fmt(queda, 'USD')}`}</strong><br />{queda != null && <span style={{ fontSize: 14 }}>Disponible {fmt(libre)}, este pago {fmt(s.costo!.total)} con comisión.</span>}</span><button className="sm" onClick={() => ir('cta/' + p.cliente_id)}>Ver cuenta</button></section>
 }
 const Marco = ({ izq, der, volver }: { izq: React.ReactNode; der: React.ReactNode; volver: () => void }) => <div className="board one1 open"><div id="det" className="stackv"><button className="bk" onClick={volver}>Volver</button><div className="dl">{izq}</div><div className="dr stackv">{der}</div></div></div>
 const Historia = ({ p }: { p: Detalle }) => <section className="card stackv"><h3>Historial</h3><ul className="log">{p.historial.map((h, k) => <li key={k}>{momento(h.en)}, {h.quien}: {h.accion}{h.interno && ' (solo lo ves vos)'}</li>)}</ul></section>

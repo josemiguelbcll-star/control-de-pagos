@@ -56,6 +56,17 @@ with sync_playwright() as p:
     d.value.save_as(T+'/x.xlsx')
     with a.expect_download() as d: B(a,'Descargar PDF')
     d.value.save_as(T+'/x.pdf'); ok('Excel y PDF: '+d.value.suggested_filename)
+    # cuenta corriente: el pago entró solo al terminar
+    a.get_by_role('button',name='Cta. corriente',exact=True).click(); a.get_by_text('Importadora Demo').first.click(); ve(a,'El cliente te debe'); ve(a,'5.598,68'); ve(a,'fijo 35,00'); B(a,'Cargar movimiento'); a.get_by_label('De dónde viene').select_option('Depósito USA'); a.fill('#mv_m','300.000'); a.fill('#mv_p','0,9'); a.get_by_label('Habilita cables sin comisión').check(); a.set_input_files('section input[type=file]',T+'/swift.pdf'); ve(a,'Se acreditan USD 297.300,00'); foto(a,'admin-cargar-ingreso'); B(a,'Cargar'); ve(a,'Saldo a favor del cliente'); ve(a,'291.701,32'); ve(a,'Cupo sin comisión')
+    B(a,'Cargar movimiento'); B(a,'Ajuste'); a.get_by_label('Motivo').fill('Deuda anterior'); B(a,'Restar del saldo'); a.fill('#mv_m','850'); B(a,'Cargar'); ve(a,'290.851,32')
+    B(a,'Cargar movimiento'); B(a,'Salió un pago'); a.get_by_label('Beneficiario').fill('Proveedor Dos Ltd'); a.fill('#mv_m','10000'); ve(a,'Se descuentan USD 10.085,00'); a.get_by_label('Usar el cupo sin comisión').check(); ve(a,'Se descuentan USD 10.035,00'); foto(a,'admin-cargar-cable'); B(a,'Cargar'); ve(a,'280.816,32'); a.wait_for_timeout(3000); foto(a,'admin-cuenta')
+    B(a,'Descargar')
+    for k in ['fecha','planilla']:
+        a.select_option('#bj_o',k)
+        with a.expect_download() as d: B(a,'Descargar Excel')
+        d.value.save_as(T+f'/cuenta-{k}.xlsx')
+    with a.expect_download() as d: B(a,'Descargar PDF')
+    d.value.save_as(T+'/cuenta.pdf'); a.set_viewport_size({'width':390,'height':844}); foto(a,'admin-cuenta-celular'); a.set_viewport_size({'width':1280,'height':860}); assert c.get_by_text('Cta. corriente').count()==0; ok('cuenta corriente: '+d.value.suggested_filename)
     # cuentas
     a.get_by_role('button',name='Clientes',exact=True).click(); B(a,'Nuevo cliente'); a.fill('#k_n','Cliente Nuevo'); a.fill('#k_u','cliente.nuevo'); B(a,'Generar'); k=a.input_value('#k_c'); a.get_by_label('Puede sumar a sus propios clientes finales').check(); B(a,'Crear acceso'); ve(a,'Acceso creado'); foto(a,'admin-cuentas'); g=persona(); entrar(g,'cliente.nuevo',k); ve(g,'Elegí tu contraseña'); g.fill('#c_n','clave-propia-1'); g.fill('#c_r','clave-propia-1'); B(g,'Guardar contraseña'); ve(g,'Todavía no cargaste ningún pago'); g.get_by_role('button',name='Mis clientes',exact=True).click(); foto(g,'cliente-nuevo-clientes'); ve(a,'Quitar permiso'); ok('cliente nuevo: primer ingreso con clave propia')
     B(a,'Suspender acceso'); ve(a,'Suspendido'); espera(g); ve(g,'Ingresá'); ok('suspender lo saca en el momento')

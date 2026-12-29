@@ -136,3 +136,10 @@ html{scroll-padding-bottom:var(--foot)}
 .alert.ask{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}.alert.ask>span{flex:1 1 240px}.alert.ask strong{display:block}
 @media(max-width:700px){.alert.ask button{width:100%}}
 .todo .prev{max-height:none}@media(max-width:900px){.conf .tl{display:none}}
+/* cuenta corriente */
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border:1px solid var(--line);border-radius:8px;overflow:hidden}.seg button{border:0;border-radius:0;background:none;padding:8px 6px}.seg button+button{border-left:1px solid var(--line)}.seg button[aria-pressed=true]{background:var(--tint);box-shadow:inset 0 -3px var(--btn)}
+.tiles.num{margin-top:18px}.tiles.num div{display:grid;gap:2px;padding:6px 12px}.tiles.num span{font-size:14px;color:#d5e5e4}
+.debe{color:var(--hotink)}.nl.ctas button{grid-template-columns:minmax(0,1fr) auto}.nl.ctas small{display:block}.nl.ctas .n{text-align:right}
+.fila{display:flex;justify-content:space-between;gap:12px;align-items:center;width:100%;border:0;border-top:1px solid var(--line);border-radius:0;background:none;text-align:left;padding:12px 0;font-weight:400}.fila small{display:block}.fila strong{font-weight:600}
+.xls.cta tr>:nth-child(2){position:static;width:auto;min-width:210px;white-space:normal}.xls.cta td button{text-align:left;overflow-wrap:anywhere}.xls.cta .nulo td{color:var(--soft);cursor:default}.xls.cta .nulo td span{text-decoration:line-through}.xls.cta tfoot td{font-weight:700;background:var(--well);border-bottom:0}
+@media(max-width:600px){.xls.cta th:nth-child(2){font-size:inherit}.xls.cta th:nth-child(2)::after{content:none}.xls.cta tr>:nth-child(2){min-width:180px}}

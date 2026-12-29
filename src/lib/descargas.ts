@@ -21,7 +21,7 @@ export async function excel(l: Exportado[], nombre: string) {
 
 // La tipografía del PDF cubre latino, cirílico y griego. Para el resto avisa en vez de imprimir cuadraditos.
 const RARO = /[^\u0000-\u04FF\u1E00-\u1EFF\u2000-\u20CF]/
-async function pdf(doc: any): Promise<Blob> {
+export async function pdf(doc: any): Promise<Blob> {
   const [{ default: P }, { default: F }] = await Promise.all([import('pdfmake/build/pdfmake'), import('pdfmake/build/vfs_fonts')]) as any
   P.addVirtualFileSystem?.(F); P.vfs ??= F.vfs ?? F.pdfMake?.vfs ?? F
   return new Promise((ok, no) => { try { P.createPdf(doc).getBlob(ok) } catch (e) { no(e) } })
