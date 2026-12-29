@@ -1,6 +1,6 @@
 # Control de pagos
 
-Aplicación para recibir proformas, aprobar pagos internacionales, emitir la carta de pago, que el cliente la confirme y conciliar el SWIFT. Tres usuarios: administrador, cliente y cliente final.
+Aplicación para recibir proformas, aprobar pagos internacionales, emitir la carta de pago, que el cliente la confirme y subir el SWIFT. El SWIFT se carga directo, sin lectura automática. Tres usuarios: administrador, cliente y cliente final.
 
 La app **no mueve dinero**: prepara, controla y registra.
 

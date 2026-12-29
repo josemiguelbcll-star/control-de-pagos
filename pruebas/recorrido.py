@@ -40,9 +40,10 @@ with sync_playwright() as p:
     B(a,'Copiar para el operador'); ve(a,'Ya los copiaste'); t=a.evaluate('navigator.clipboard.readText()'); assert 'MONTO: USD 5,536.00' in t and 'Pagar desde: EMPRESA UNO' in t,t; ok('copia los datos para el operador')
     with c.expect_download() as d: B(c,'Descargar carta de pago')
     d.value.save_as(T+'/carta.pdf'); assert open(T+'/carta.pdf','rb').read(4)==b'%PDF'; foto(c,'cliente-ficha'); ok('la carta sale en PDF: '+d.value.suggested_filename)
-    # SWIFT que no coincide
-    a.locator('.slot').nth(1).locator('input[type=file]').set_input_files(T+'/swift-mal.pdf'); ve(a,'No coincide con lo aprobado'); foto(a,'admin-incidente'); espera(c); ve(c,'Confirmaste la carta'); assert c.get_by_text('no coincide').count()==0; ok('un SWIFT distinto se frena y el cliente no lo ve')
-    a.locator('.slot').nth(1).locator('input[type=file]').set_input_files(T+'/swift.pdf'); ve(a,'Coincide con lo aprobado'); ok('con el SWIFT correcto la operación termina')
+    # el SWIFT se carga directo, con una confirmación, y se puede cambiar o quitar
+    sw=lambda x: a.locator('.slot').nth(1).locator('input[type=file]').set_input_files(T+x)
+    sw('/swift-mal.pdf'); ve(a,'¿Es el SWIFT de OP-101?'); foto(a,'admin-swift'); B(a,'No, volver'); sw('/swift-mal.pdf'); B(a,'Sí, subirlo'); ve(a,'Tu cliente ya lo ve'); espera(c); ve(c,'El SWIFT ya está subido'); B(a,'Quitar'); B(a,'Sí, quitarlo'); ve(a,'SWIFT quitado'); espera(c); ve(c,'Confirmaste la carta')
+    sw('/swift.pdf'); B(a,'Sí, subirlo'); ve(a,'Tu cliente ya lo ve'); a.wait_for_timeout(2500); foto(a,'admin-swift-listo'); ok('sube, quita y vuelve a subir el SWIFT sin lectura')
     # el final no se entera hasta que se lo envían
     espera(f); f.get_by_text('OP-101').first.click(); ve(f,'Tu pago está programado'); assert f.get_by_text('Descargar SWIFT').count()==0; espera(c)
     c.get_by_role('button',name='Mis clientes').click(); ve(c,'Resumen general'); foto(c,'cliente-mis-clientes'); B(c,'Enviar SWIFT'); ve(c,'SWIFT: lo ve'); espera(f); ve(f,'La transferencia salió')

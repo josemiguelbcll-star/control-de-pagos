@@ -275,3 +275,22 @@ describe('cuenta corriente', () => {
     const id = await enviar(x.a, 1000); expect((await ad('saldo_para_pago', { p_pago: id })).usada).toBe(false); await mov({ clase: 'ingreso', concepto: 'Envío USDT', monto: 900 }); expect(await ad('saldo_para_pago', { p_pago: id })).toMatchObject({ saldo: 900, usada: true, total: 1035, cupo_libre: 0 })
   })
 })
+
+describe('SWIFT directo', () => {
+  const ad = (fn: string, a: object) => x.como(x.admin)(fn, a as any), sub = async (id: string, huella = '') => ad('subir_swift', { p_id: id, p_documento: await x.archivo(x.admin, 'swift.pdf', huella) })
+  const hasta = async (s = x.a, m = 5535) => { const id = await enviar(s, m); if (s === x.f) await x.como(x.a)('enviar_a_aprobacion', { p_id: id }); await leer(id); await aprobar(id); return id }, pago = async (s = x.a) => { const id = await hasta(s); await carta(id); await confirmar(id); return id }
+  it('termina la operación sin leerlo, y sigue pidiendo la confirmación del cliente', async () => {
+    const id = await hasta(); await no(sub(id), /falta que el cliente confirme/); await carta(id); await no(sub(id), /falta que el cliente confirme/); await confirmar(id); await no(x.como(x.a)('subir_swift', { p_id: id, p_documento: {} }), /permiso/)
+    await sub(id); const c = await ver(x.a, id); expect(c.estado).toBe('cerrada'); expect(c.documentos.some((d: any) => d.tipo === 'swift')).toBe(true); expect(JSON.stringify(await x.como(x.a)('listar_novedades', {}))).toMatch(/Ya podés ver el SWIFT/)
+    expect((await ad('ver_cuenta', { p_cliente: x.a })).movimientos.filter((m: any) => !m.anulado)).toHaveLength(1)
+  })
+  it('se puede cambiar o quitar, y el anterior deja de verse', async () => {
+    const id = await pago(x.f); await sub(id); await x.como(x.a)('mostrar_al_final', { p_id: id, p_que: 'swift', p_si: true }); const vieja = (await ver(x.a, id)).documentos.find((d: any) => d.tipo === 'swift').ruta; expect(await x.ve(x.f, vieja)).toBe(true)
+    await sub(id); expect(await x.ve(x.a, vieja)).toBe(false); expect((await ver(x.a, id)).documentos.filter((d: any) => d.tipo === 'swift')).toHaveLength(1)
+    await no(x.como(x.a)('quitar_swift', { p_id: id }), /permiso/); await ad('quitar_swift', { p_id: id }); const f = await ver(x.f, id); expect(f.estado).toBe('carta'); expect(JSON.stringify([f.documentos, await x.como(x.f)('listar_novedades', {})])).not.toMatch(/swift\.pdf|ver el SWIFT/)
+    expect((await ad('ver_cuenta', { p_cliente: x.a })).movimientos.filter((m: any) => !m.anulado)).toHaveLength(1); await sub(id); expect((await ver(x.f, id)).estado).toBe('cerrada')
+  })
+  it('no deja usar el mismo archivo en dos operaciones', async () => {
+    const h = 'b'.repeat(64), p1 = await pago(), p2 = await pago(x.a); await sub(p1, h); await no(sub(p2, h), /ya es el SWIFT de OP-/); await ad('quitar_swift', { p_id: p1 }); await sub(p2, h)
+  })
+})
