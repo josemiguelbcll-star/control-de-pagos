@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react'
-import { diasDesde, type Etapa, etiqueta, type Filtros, fechaDe, hayFiltros, meToca, paradoDesde, porConfirmar, SIN } from './lib/estados'
+import { conEquipo, diasDesde, type Etapa, etiqueta, type Filtros, fechaDe, hayFiltros, meToca, paradoDesde, porConfirmar, SIN } from './lib/estados'
 import { corta, dmy, enLetras, fecha, fmt, leerMonto, totales } from './lib/formato'
 import type { CartaDatos, Cuenta, Documento, Novedad, Pago, Rol, Sociedad, Yo } from './lib/tipos'
 import { enlace, Falla } from './lib/api'
@@ -25,7 +25,7 @@ export function useAccion() {
   return { ocupado, error, setError, hacer }
 }
 export const Mal = ({ children, id }: { children?: ReactNode; id?: string }) => <p className="bad" role="alert" id={id}>{children}</p>
-export const Tag = ({ p, rol }: { p: Pago; rol: Rol }) => { const [t, c] = etiqueta(p, rol); return <span className={'tag ' + c}>{t}</span> }
+export const Tag = ({ p, rol }: { p: Pago; rol: Rol }) => { const { yo } = useApp(), [t, c] = etiqueta(p, rol, yo); return <span className={'tag ' + c}>{t}</span> }
 export const Entre = ({ children }: { children: ReactNode }) => <div className="row" style={{ justifyContent: 'space-between' }}>{children}</div>
 export const Volver = ({ a, children = 'Volver al listado' }: { a: string; children?: ReactNode }) => { const { ir } = useApp(); return <button className="bk" style={{ display: 'block', marginTop: 14 }} onClick={() => ir(a)}>{children}</button> }
 
@@ -35,12 +35,12 @@ export function Fechas({ p, rol, todas }: { p: Pago; rol: Rol; todas?: boolean }
 }
 
 /** Total en gestión y cuántos pagos esperan a quien mira. */
-export function Hero({ titulo, boton, pagos }: { titulo: string; boton?: ReactNode; pagos: Pago[] }) {
-  const { yo, cargando } = useApp(), vivos = pagos.filter(p => p.estado !== 'cerrada' && p.estado !== 'rechazada'), T = totales(vivos), n = vivos.length, t = vivos.filter(p => meToca(p, yo.rol)).length
+export function Hero({ titulo, boton, pagos, rotulo }: { titulo: string; boton?: ReactNode; pagos: Pago[]; rotulo?: string }) {
+  const { yo, cargando } = useApp(), vivos = pagos.filter(p => p.estado !== 'cerrada' && p.estado !== 'rechazada'), T = totales(vivos), n = vivos.length, t = vivos.filter(p => meToca(p, yo)).length
   return <section className="hero pagos"><div className="top"><h2>{titulo}</h2>{boton}</div>
     {cargando ? <div aria-hidden="true"><i className="hueso" style={{ width: 190, height: 34 }} /><i className="hueso" style={{ width: 260, height: 16, marginTop: 8 }} /></div>
       : <><div className="fig"><span>{T[0]?.[0] ?? 'USD'}</span> {fmt(T[0]?.[1] ?? 0)}{T.length > 1 && <small>y {T.slice(1).map(([m, x]) => fmt(x, m)).join(' y ')}</small>}</div>
-        <p className="lab">{yo.rol === 'admin' ? 'en gestión' : 'en camino'}{n > 0 && <>, en {n} {n === 1 ? 'pago' : 'pagos'}. {t ? `${t} ${t === 1 ? 'espera' : 'esperan'} tu respuesta.` : 'No te falta nada.'}</>}</p></>}
+        <p className="lab">{rotulo ?? (yo.rol === 'admin' ? 'en gestión' : 'en camino')}{n > 0 && <>, en {n} {n === 1 ? 'pago' : 'pagos'}. {t ? `${t} ${t === 1 ? 'espera' : 'esperan'} tu respuesta.` : 'No te falta nada.'}</>}</p></>}
   </section>
 }
 
@@ -48,20 +48,20 @@ export function Hero({ titulo, boton, pagos }: { titulo: string; boton?: ReactNo
 export function Recorrido({ pagos, etapas, otras }: { pagos: Pago[]; etapas: Etapa[]; otras: [string, string, number][] }) {
   const { yo, pestana, ponerPestana } = useApp(), elegir = (id: string) => ponerPestana(pestana === id ? 'todas' : id), O = otras.filter(o => o[2] || pestana === o[0])
   return <><div className="ruta" data-n={etapas.length} role="group" aria-label="Pagos en cada paso">{etapas.map(e => { const l = pagos.filter(e.es), T = totales(l)
-    return <button key={e.id} className={l.some(p => meToca(p, yo.rol)) ? 'toca' : ''} aria-pressed={pestana === e.id} onClick={() => elegir(e.id)}><b>{l.length}</b><span>{e.corto ?? e.nombre}</span>{(T.length ? T : [['', 0] as [string, number]]).map(([m, x]) => <em key={m}>{(m && m !== 'USD' ? m + ' ' : '') + Math.round(x).toLocaleString('es-AR')}</em>)}</button> })}</div>
+    return <button key={e.id} className={l.some(p => meToca(p, yo)) ? 'toca' : ''} aria-pressed={pestana === e.id} onClick={() => elegir(e.id)}><b>{l.length}</b><span>{e.corto ?? e.nombre}</span>{(T.length ? T : [['', 0] as [string, number]]).map(([m, x]) => <em key={m}>{(m && m !== 'USD' ? m + ' ' : '') + Math.round(x).toLocaleString('es-AR')}</em>)}</button> })}</div>
     {O.length > 0 && <div className="otras">{O.map(([id, n, c]) => <button key={id} className="sm" aria-pressed={pestana === id} onClick={() => elegir(id)}>{n} ({c})</button>)}</div>}</>
 }
 
 /** Un pago con todo a la vista. La tarjeta entera abre la ficha. */
 export function Tarjeta({ p, principal, abrir }: { p: Pago; principal: boolean; abrir: (p: Pago) => void }) {
-  const { yo } = useApp(), rol = yo.rol, toca = p.eliminado ? null : meToca(p, rol), d = p.eliminado ? null : paradoDesde(p), n = diasDesde(d), fin = p.estado === 'rechazada' || !!p.eliminado
-  const pasos: [string, string | null | undefined][] = [rol === 'admin' ? ['Recibido', p.recibido ?? p.cargado] : ['Cargado', p.cargado], ['Aprobado', p.aprobado], ['Carta', p.carta_en], ['SWIFT', p.swift_en]], sig = pasos.findIndex(x => !x[1])
-  const quien = [p.codigo, p.cliente, p.final && (rol === 'admin' ? 'de ' + p.final : p.final)].filter(Boolean).join(', '), cuenta = p.cuenta ? (p.plaza ? `Cuenta en ${p.plaza}, termina en ${p.cuenta}` : `Cuenta terminada en ${p.cuenta}`) : ''
+  const { yo } = useApp(), rol = yo.rol, toca = p.eliminado ? null : meToca(p, yo), staff = rol === 'equipo' || (rol === 'admin' && conEquipo(yo)), d = p.eliminado ? null : paradoDesde(p), n = diasDesde(d), fin = p.estado === 'rechazada' || !!p.eliminado
+  const pasos: [string, string | null | undefined][] = staff ? [['Carta', p.carta_en], ['Cliente', p.carta_ok], ['OK', p.fondos_ok], ['Aprobada', p.fondos_ok && !p.falta_visto ? p.visto ?? p.fondos_ok : null], ['SWIFT', p.swift_en]] : [rol === 'admin' ? ['Recibido', p.recibido ?? p.cargado] : ['Cargado', p.cargado], ['Aprobado', p.aprobado], ['Carta', p.carta_en], ['SWIFT', p.swift_en]], sig = pasos.findIndex(x => !x[1])
+  const quien = [p.codigo, p.cliente, p.final && (p.cliente ? 'de ' + p.final : p.final)].filter(Boolean).join(', '), cuenta = p.cuenta ? (p.plaza ? `Cuenta en ${p.plaza}, termina en ${p.cuenta}` : `Cuenta terminada en ${p.cuenta}`) : ''
   return <li className={'pago' + (toca ? ' toca' : '')} onClick={() => abrir(p)}>
     <div className="l"><button className="nom">{p.beneficiario || (p.leyendo ? 'Leyendo documento…' : 'Sin beneficiario')}</button><strong>{fmt(p.monto, p.moneda)}</strong></div>
     <p className="dato"><span>{quien}</span>{cuenta && <span>{cuenta}</span>}{rol === 'admin' && p.beneficiario && p.titular !== 'empresa' && <span className="tag h">Persona física</span>}</p>
-    <dl className="pasos">{pasos.map(([t, f], i) => <div key={t} className={f ? (i === 2 && toca && porConfirmar(p) ? 'ahora' : 'hecho') : toca && i === sig && !porConfirmar(p) ? 'ahora' : ''}><dt>{t}</dt><dd>{f ? <b>{corta(f)}</b> : fin ? 'No' : 'Falta'}</dd></div>)}</dl>
-    <div className="pie"><p><strong>{p.eliminado ? 'Eliminada' : etiqueta(p, rol)[0]}</strong>{d && <>, {n ? `hace ${n} ${n === 1 ? 'día' : 'días'}` : 'desde hoy'}</>}</p>{toca && <button className={principal ? 'go' : 'sec'}>{toca}</button>}</div>
+    <dl className="pasos">{pasos.map(([t, f], i) => <div key={t} className={f ? (!staff && i === 2 && toca && porConfirmar(p) ? 'ahora' : 'hecho') : toca && i === sig && !porConfirmar(p) ? 'ahora' : ''}><dt>{t}</dt><dd>{f ? <b>{corta(f)}</b> : fin ? 'No' : p.estado === 'cerrada' ? '-' : 'Falta'}</dd></div>)}</dl>
+    <div className="pie"><p><strong>{p.eliminado ? 'Eliminada' : etiqueta(p, rol, yo)[0]}</strong>{d && <>, {n ? `hace ${n} ${n === 1 ? 'día' : 'días'}` : 'desde hoy'}</>}</p>{toca && <button className={principal ? 'go' : 'sec'}>{toca}</button>}</div>
   </li>
 }
 export const Esqueleto = () => <><p className="hid" role="status">Cargando los pagos</p><ul className="pagos" aria-hidden="true">{[1, 2, 3].map(i => <li className="pago" key={i}>{[[70, 18], [52, 14], [100, 40], [40, 16]].map(([w, h], k) => <i key={k} className="hueso" style={{ width: w + '%', height: h, marginTop: k ? 8 : 0 }} />)}</li>)}</ul></>
@@ -80,7 +80,7 @@ export function BarraFiltros({ sinPropias, buscar }: { sinPropias?: boolean; bus
   const puestos = [f.cliente, f.beneficiario, f.periodo !== 'todo'].filter(Boolean).length
   const ben = [...new Set([...pagos.map(p => p.beneficiario), f.beneficiario].filter(Boolean))].sort((a, b) => a.localeCompare(b))
   return <div className={'fw ' + (abierto ? 'on' : '')}>
-    {buscar ? <div className="busca"><label htmlFor="f_q">{admin ? 'Buscar cliente, beneficiario u operación' : 'Buscar beneficiario u operación'}</label><input id="f_q" type="search" enterKeyHint="search" autoComplete="off" value={f.q} onChange={e => ponerFiltros({ q: e.target.value })} /><button className="sec fil" aria-expanded={abierto} onClick={() => setAbierto(!abierto)}>Filtros{puestos ? ` (${puestos})` : ''}</button>{buscar}</div>
+    {buscar !== undefined ? <div className="busca"><label htmlFor="f_q">{admin ? 'Buscar cliente, beneficiario u operación' : 'Buscar beneficiario u operación'}</label><input id="f_q" type="search" enterKeyHint="search" autoComplete="off" value={f.q} onChange={e => ponerFiltros({ q: e.target.value })} /><button className="sec fil" aria-expanded={abierto} onClick={() => setAbierto(!abierto)}>Filtros{puestos ? ` (${puestos})` : ''}</button>{buscar}</div>
     : <button className="fbtn" aria-expanded={abierto} onClick={() => setAbierto(!abierto)}>{abierto ? 'Ocultar filtros' : 'Filtrar'}<span>{[nombre, f.beneficiario, cuando].filter(Boolean).join(', ')}</span></button>}
     <section className="flt">
       {(admin || mios.length > 0) && <div className="w"><label htmlFor="f_cli">{admin ? 'Cliente' : 'Cliente final'}</label><select id="f_cli" value={f.cliente} onChange={e => ponerFiltros({ cliente: e.target.value })}>
@@ -100,13 +100,13 @@ export function BarraFiltros({ sinPropias, buscar }: { sinPropias?: boolean; bus
 const TOPE = 200
 export function Tabla({ lista, abrir }: { lista: Pago[]; abrir: (p: Pago) => void }) {
   const { yo, filtros, asc, ponerAsc, cuentas } = useApp(), admin = yo.rol === 'admin', [tope, setTope] = useState(TOPE)
-  const conCliente = admin || cuentas.length > 0 || lista.some(p => p.final_id)
+  const conCliente = admin || cuentas.length > 0 || lista.some(p => p.final_id || p.cliente)
   const otras = ([['inicio', admin ? 'Recibido' : 'Cargado'], ['aprobado', 'Aprobado'], ['carta_en', 'Carta'], ['swift_en', 'SWIFT']] as [Filtros['por'], string][]).filter(x => x[0] !== filtros.por)
   const dc = (d: string) => (d ? <>{dmy(d).slice(0, 6)}<span className="yy">{d.slice(0, 2)}</span>{d.slice(2, 4)}</> : 'Pendiente')
   return <><div className="xls" tabIndex={0} role="region" aria-label="Listado de operaciones"><table>
     <thead><tr><th aria-sort={asc ? 'ascending' : 'descending'}><button aria-label="Fecha, cambiar el orden" onClick={() => ponerAsc(!asc)}>Fecha <span aria-hidden="true">{asc ? '↑' : '↓'}</span></button></th><th>Operación</th>{conCliente && <th>Cliente</th>}<th>Estado</th><th>Beneficiario</th><th className="n">Monto</th>{otras.map(o => <th key={o[0]}>{o[1]}</th>)}</tr></thead>
     <tbody>{lista.slice(0, tope).map(p => <tr key={p.id} onClick={() => abrir(p)}><td>{dc(fechaDe(p, filtros.por, yo.rol))}</td><td><button>{p.codigo}</button></td>
-      {conCliente && <td className="w1">{admin ? <>{p.cliente}{p.final && <small>de {p.final}</small>}</> : p.final || 'Propia'}</td>}
+      {conCliente && <td className="w1">{p.cliente ? <>{p.cliente}{p.final && <small>de {p.final}</small>}</> : p.final || 'Propia'}</td>}
       <td><Tag p={p} rol={yo.rol} /></td><td className="w2">{p.beneficiario || (p.leyendo ? 'Leyendo documento…' : 'Sin beneficiario')}{admin && p.beneficiario && p.titular !== 'empresa' && <> <span className="tag h">Persona física</span></>}</td>
       <td className="n">{fmt(p.monto, p.moneda)}</td>{otras.map(o => { const d = fechaDe(p, o[0], yo.rol); return <td key={o[0]}>{d && dmy(d)}</td> })}</tr>)}</tbody>
   </table></div>{lista.length > tope && <p style={{ marginTop: 12 }}><button onClick={() => setTope(tope + TOPE)}>Mostrar más ({lista.length - tope})</button></p>}</>

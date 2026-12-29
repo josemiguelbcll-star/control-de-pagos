@@ -2,15 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import { rpc, servidor } from '../lib/api'
 import { controles } from '../lib/controles'
 import { CAMPOS, CAMPOS_CARTA, datosGiro, enLetras, fmt, leerMonto, limpio, momento, textoGiro, TITULAR } from '../lib/formato'
+import { conEquipo, lista } from '../lib/estados'
 import type { Datos, Detalle, Kyc } from '../lib/tipos'
 import { Archivo, Confirmar, Entre, Fechas, Mal, Mensaje, Tag, useAccion, useApp } from '../ui'
 import { Carta, Swift } from './Documentos'
+import { Aprobar, DarOk, Pasos } from './Equipo'
 
 const NIVEL = { consistente: ['Datos consistentes', 's4'], revisar: ['Para revisar', 's1'], riesgo: ['Riesgo', 'h'], sin_datos: ['Sin datos suficientes', 's1'] }
 const KF = [['registro', 'Registro'], ['constitucion', 'Constitución'], ['direccion', 'Dirección'], ['actividad', 'Actividad'], ['web', 'Sitio web'], ['sanciones', 'Sanciones']] as const
 
 export function FichaAdmin({ p, recargar }: { p: Detalle; recargar: () => Promise<void> }) {
-  const { ir, sociedades, avisar } = useApp(), i = p.interno!, { ocupado, error, setError, hacer } = useAccion(), [modo, setModo] = useState<'' | 'aprobar' | 'devolver' | 'rechazar' | 'borrar' | 'editar'>('')
+  const { yo, ir, sociedades, avisar } = useApp(), i = p.interno!, { ocupado, error, setError, hacer } = useAccion(), [modo, setModo] = useState<'' | 'aprobar' | 'devolver' | 'rechazar' | 'borrar' | 'editar'>('')
   const [kyc, setKyc] = useState<'' | 'buscando' | string>(''), pedido = useRef(''), rev = p.estado === 'en_revision', d = p.datos, ck = rev ? controles(p) : [], frena = ck.some(c => c.frena), aprobado = ['aprobada', 'carta', 'incidente', 'cerrada'].includes(p.estado)
   // La lectura y el KYC arrancan solos cuando hacen falta, una vez por pago.
   useEffect(() => { if (rev && i.demorada && !i.corregido) servidor('leer', { id: p.id }).catch(console.error) }, [p.id, rev, i.demorada, i.corregido])
@@ -37,14 +39,18 @@ export function FichaAdmin({ p, recargar }: { p: Detalle; recargar: () => Promis
         : modo === 'devolver' ? <Mensaje rotulo="¿Qué tiene que corregir el cliente?" boton="Devolver" ocupado={ocupado} alNo={() => setModo('')} alEnviar={t => hacer(() => rpc('devolver_pago', { p_id: p.id, p_mensaje: t }), 'Pago devuelto').then(ok => ok && setModo(''))} />
         : modo === 'rechazar' ? <Mensaje rotulo="Mensaje para el cliente (opcional)" boton="Rechazar pago" ocupado={ocupado} alNo={() => setModo('')} alEnviar={t => hacer(() => rpc('rechazar_pago', { p_id: p.id, p_mensaje: t }), 'Pago rechazado').then(ok => ok && setModo(''))} />
         : <div className="act"><button className="go" disabled={frena || ocupado} onClick={() => (ck.length ? setModo('aprobar') : aprobar())}>Aprobar</button><button onClick={() => setModo('devolver')}>Devolver</button><button onClick={() => setModo('rechazar')}>Rechazar</button></div>}<Mal>{error}</Mal></section>}
+    {p.problema && <section className="alert block"><strong>La transferencia está frenada</strong>{p.problema}<div><button className="go" disabled={ocupado} onClick={() => hacer(() => rpc('resolver_problema', { p_id: p.id }), 'Listo: puede seguir')}>Ya está resuelto</button></div></section>}
+    {p.falta_fondos && <section className="card stackv todo"><h3>Tu OK para transferir</h3><DarOk key={p.id} pagos={[p]} solo={p.id} /></section>}
+    {p.falta_visto && <Aprobar p={p} />}
     {aprobado && <section className="card stackv"><h3>Carta de pago y SWIFT</h3><div className="slots"><Carta p={p} d={p} /><Swift p={p} d={p} /></div></section>}
-    {aprobado && p.estado !== 'cerrada' && <section className="card stackv"><h3>Datos para cargar la transferencia SWIFT</h3>{!p.carta_ok ? <p>Se habilitan cuando {p.cliente} confirme la carta de pago. Así no sale ningún pago sin su autorización.</p> : <><button className="go full" onClick={async () => { if (!p.sociedad_id) return setError('Primero elegí la cuenta que paga, en Carta de pago.'); if (await copiar(textoGiro(p, sociedades.find(s => s.id === p.sociedad_id)), 'Datos copiados')) hacer(() => rpc('marcar_copiado', { p_id: p.id })) }}>Copiar para el operador</button><p className="s">{i.copiado ? `Ya los copiaste: ${momento(i.copiado)}. Fijate de no enviarlos dos veces.` : 'Se copia todo junto, listo para pegar en WhatsApp o correo.'}</p>
+    {aprobado && p.estado !== 'cerrada' && (!p.carta_ok || lista(p)) && <section className="card stackv"><h3>Datos para cargar la transferencia SWIFT</h3>{!p.carta_ok ? <p>Se {conEquipo(yo) ? 'arman' : 'habilitan'} cuando {p.cliente} confirme la carta de pago. Así no sale ningún pago sin su autorización.</p> : <><button className="go full" onClick={async () => { if (!p.sociedad_id) return setError('Primero elegí la cuenta que paga, en Carta de pago.'); if (await copiar(textoGiro(p, sociedades.find(s => s.id === p.sociedad_id)), 'Datos copiados')) hacer(() => rpc('marcar_copiado', { p_id: p.id })) }}>{conEquipo(yo) ? 'Copiar todo' : 'Copiar para el operador'}</button><p className="s">{i.copiado ? `Ya los copiaste: ${momento(i.copiado)}. Fijate de no enviarlos dos veces.` : 'Se copia todo junto, listo para pegar en WhatsApp o correo.'}</p>
       <dl className="kv">{datosGiro(p).map(([n, v]) => <div key={n}><dt>{n}</dt><dd>{v || 'No figura'}</dd>{v ? <button className="sm" aria-label={'Copiar ' + n} onClick={() => copiar(n === 'MONTO' ? p.monto.toFixed(2) : v, n + ' copiado')}>Copiar</button> : <span />}</div>)}</dl></>}{p.estado === 'aprobada' && <div><button disabled={ocupado} onClick={() => hacer(() => rpc('volver_a_revision', { p_id: p.id }))}>Volver a revisión</button></div>}<Mal>{error}</Mal></section>}
     {(p.estado === 'rechazada' || p.estado === 'observada') && <section className="card stackv"><h3>{p.estado === 'rechazada' ? 'Pago rechazado' : 'Esperando la corrección del cliente'}</h3><p>Mensaje al cliente: {p.mensaje}</p>{p.estado === 'rechazada' && <div><button onClick={() => hacer(() => rpc('volver_a_revision', { p_id: p.id }))}>Volver a revisión</button></div>}<Mal>{error}</Mal></section>}
     {modo === 'editar' && <Editar p={p} cerrar={() => setModo('')} />}
     <div className="two"><section className="card stackv"><h3>Documento original</h3>{p.documentos.filter(x => x.tipo === 'origen').map(x => <Archivo key={x.id} d={x} codigo={p.codigo} />)}</section>
       <section className="card stackv"><h3>Datos leídos</h3>{p.leyendo && !i.corregido && <p className="s">Leyendo el documento…</p>}<dl className="kv">{[...CAMPOS, ...CAMPOS_CARTA].filter(([k]) => d[k] || ['beneficiary', 'account', 'swift'].includes(k)).map(([k, n]) => { const v = k === 'holderType' ? TITULAR[d.holderType ?? 'dudoso'] : d[k], l = i.lectura?.[k] ?? ''; return <div key={k} style={{ gridTemplateColumns: 'minmax(0,1fr)' }}><dt>{n}</dt><dd>{k !== 'holderType' && i.lectura && limpio(l) !== limpio(d[k]) && <span className="was">{l || '(vacío)'}</span>}{v || 'Falta'}</dd></div> })}</dl></section></div>
     {d.beneficiary && d.holderType === 'empresa' && <FichaKyc k={i.kyc} estado={kyc} buscar={() => buscarKyc(true)} />}
+    {conEquipo(yo) && p.carta_en && <Pasos p={p} />}
     <Historia p={p} /></>
   return <Marco volver={() => history.length > 1 ? history.back() : ir('operaciones')} izq={izq} der={der} />
 }

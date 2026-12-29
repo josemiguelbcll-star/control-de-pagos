@@ -1,6 +1,7 @@
 // Carta de pago y SWIFT de un pago aprobado. Se usa en la ficha (completo) y en Pendientes (breve).
 import { type ReactNode, useEffect, useState } from 'react'
 import { preparar, rpc, servidor, subir } from '../lib/api'
+import { nombres } from '../lib/estados'
 import { fmt, hoy, momento } from '../lib/formato'
 import type { CartaDatos, Comparacion, Detalle, Pago } from '../lib/tipos'
 import { Sociedades } from './Sociedades'
@@ -38,13 +39,16 @@ export function Carta({ p, d }: { p: Pago; d?: Detalle }) {
 
 /** El SWIFT se carga directo. Antes de subirlo se repiten los datos del pago, porque el cliente lo ve en el momento. */
 export function Swift({ p, d }: { p: Pago; d?: Detalle }) {
-  const { yo } = useApp(), { ocupado, error, setError, hacer } = useAccion(), [f, setF] = useState<File | null>(null), [quita, setQuita] = useState(false), doc = d?.documentos.find(x => x.tipo === 'swift'), listo = p.estado === 'cerrada'
+  const { yo } = useApp(), { ocupado, error, setError, hacer } = useAccion(), [f, setF] = useState<File | null>(null), [cambia, setCambia] = useState(false), [quita, setQuita] = useState(false), doc = d?.documentos.find(x => x.tipo === 'swift'), listo = p.estado === 'cerrada'
+  const antes = p.problema ? 'Primero hay que resolver el problema que avisaron.' : p.falta_fondos ? 'Se habilita después de tu OK para transferir.' : p.falta_visto ? 'Se habilita cuando esté la segunda aprobación.' : ''
+  if (p.carta_ok && !listo && antes) return <div className="slot"><h4>SWIFT</h4><p className="s">{antes}</p></div>
   if (!p.carta_ok && !listo) return <div className="slot"><h4>SWIFT</h4><p className="s">Se habilita cuando tu cliente confirme la carta de pago.</p></div>
-  const elegir = (t: string, clase: string) => <label className={clase} style={clase === 'chg' ? { position: 'relative', margin: 0 } : undefined}>{t}<input type="file" accept="image/*,.pdf,.docx,.txt" onChange={e => { setError(''); setQuita(false); setF(e.target.files?.[0] ?? null); e.target.value = '' }} /></label>
+  const elegir = (t: string, clase: string) => <label className={clase} style={clase === 'chg' ? { position: 'relative', margin: 0 } : undefined}>{t}<input type="file" accept="image/*,.pdf,.docx,.txt" onChange={e => { setError(''); setQuita(false); setCambia(listo); setF(e.target.files?.[0] ?? null); e.target.value = '' }} /></label>
   const ver = () => { const u = URL.createObjectURL(f!); window.open(u, '_blank'); setTimeout(() => URL.revokeObjectURL(u), 60000) }
   return <div className="slot"><h4>SWIFT</h4>
     {listo ? <p>Subido el {momento(p.swift_en!)}. Tu cliente ya lo ve.{p.final_id && (p.ver_swift ? ` ${p.final} también lo ve.` : ` ${p.final} todavía no: tu cliente se lo tiene que enviar.`)}</p> : p.estado === 'incidente' && <div className="alert">El SWIFT anterior no coincidía con lo aprobado. Subí el correcto.</div>}
-    {f ? <Confirmar titulo={`¿Es el SWIFT de ${p.codigo}?`} si={ocupado ? 'Subiendo…' : 'Sí, subirlo'} ocupado={ocupado} alNo={() => setF(null)} alSi={() => hacer(async () => rpc('subir_swift', { p_id: p.id, p_documento: await subir(await preparar(f), yo.id) }), 'SWIFT subido: operación terminada').then(ok => ok && setF(null))}><span>{p.beneficiario}, {fmt(p.monto, p.moneda)}. La app no lo revisa y tu cliente lo ve en el momento.</span><button className="lk" style={{ color: 'inherit', textDecoration: 'underline', justifySelf: 'start', padding: 0, overflowWrap: 'anywhere', textAlign: 'left' }} onClick={ver}>Ver {f.name}</button></Confirmar>
+    {!listo && !!yo.equipo?.transfiere.length && <p className="s">{p.enviada ? `${p.enviada_por} hizo la transferencia el ${momento(p.enviada)}. ` : `La transfiere ${nombres(yo.equipo.transfiere)}. `}El SWIFT lo puede subir cualquiera de los dos: queda el primero.</p>}
+    {f && listo && !cambia ? <div className="alert">Ya subieron el SWIFT mientras elegías el tuyo. Queda ese.</div> : f ? <Confirmar titulo={`¿Es el SWIFT de ${p.codigo}?`} si={ocupado ? 'Subiendo…' : 'Sí, subirlo'} ocupado={ocupado} alNo={() => setF(null)} alSi={() => hacer(async () => rpc('subir_swift', { p_id: p.id, p_documento: await subir(await preparar(f), yo.id), p_cambiar: cambia }), 'SWIFT subido: operación terminada').then(ok => { if (ok || listo) setF(null) })}><span>{p.beneficiario}, {fmt(p.monto, p.moneda)}. La app no lo revisa y tu cliente lo ve en el momento.</span><button className="lk" style={{ color: 'inherit', textDecoration: 'underline', justifySelf: 'start', padding: 0, overflowWrap: 'anywhere', textAlign: 'left' }} onClick={ver}>Ver {f.name}</button></Confirmar>
       : quita ? <Confirmar titulo="¿Quitar el SWIFT?" si="Sí, quitarlo" ocupado={ocupado} alNo={() => setQuita(false)} alSi={() => hacer(() => rpc('quitar_swift', { p_id: p.id }), 'SWIFT quitado').then(ok => ok && setQuita(false))}><span>Tu cliente deja de verlo y la operación vuelve a "Para pagar".</span></Confirmar>
       : listo ? d && <>{doc && <Archivo d={doc} codigo={p.codigo} />}<div className="row">{elegir('Cambiar SWIFT', 'chg')}<button onClick={() => setQuita(true)}>Quitar</button></div></> : elegir('Subir SWIFT', 'up')}
     <Mal>{error}</Mal></div>

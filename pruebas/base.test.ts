@@ -289,8 +289,8 @@ describe('SWIFT directo', () => {
     expect((await ad('ver_cuenta', { p_cliente: x.a })).movimientos.filter((m: any) => !m.anulado)).toHaveLength(1)
   })
   it('se puede cambiar o quitar, y el anterior deja de verse', async () => {
-    const id = await pago(x.f); await sub(id); await x.como(x.a)('mostrar_al_final', { p_id: id, p_que: 'swift', p_si: true }); const vieja = (await ver(x.a, id)).documentos.find((d: any) => d.tipo === 'swift').ruta; expect(await x.ve(x.f, vieja)).toBe(true)
-    await sub(id); expect(await x.ve(x.a, vieja)).toBe(false); expect((await ver(x.a, id)).documentos.filter((d: any) => d.tipo === 'swift')).toHaveLength(1)
+    const id = await pago(x.f), otro = async () => ad('subir_swift', { p_id: id, p_documento: await x.archivo(x.admin, 'swift.pdf'), p_cambiar: true }); await sub(id); await no(sub(id), /lo subiste vos\. Queda ese/); await x.como(x.a)('mostrar_al_final', { p_id: id, p_que: 'swift', p_si: true }); const vieja = (await ver(x.a, id)).documentos.find((d: any) => d.tipo === 'swift').ruta; expect(await x.ve(x.f, vieja)).toBe(true)
+    await otro(); expect(await x.ve(x.a, vieja)).toBe(false); expect((await ver(x.a, id)).documentos.filter((d: any) => d.tipo === 'swift')).toHaveLength(1)
     await no(x.como(x.a)('quitar_swift', { p_id: id }), /permiso/); await ad('quitar_swift', { p_id: id }); const f = await ver(x.f, id); expect(f.estado).toBe('carta'); expect(JSON.stringify([f.documentos, await x.como(x.f)('listar_novedades', {})])).not.toMatch(/swift\.pdf|ver el SWIFT/)
     expect((await ad('ver_cuenta', { p_cliente: x.a })).movimientos.filter((m: any) => !m.anulado)).toHaveLength(1); await sub(id); expect((await ver(x.f, id)).estado).toBe('cerrada')
   })
