@@ -29,7 +29,7 @@ describe('circuito con equipo', () => {
   it('el SWIFT lo sube cualquiera de los dos y queda el primero', async () => {
     const uno = await confirmado(), dos = await confirmado(6000); await ok([uno, dos]); await visto(uno); await visto(dos)
     await swift(uno); const r1 = (await ver(x.admin, uno)).documentos.find((d: any) => d.tipo === 'swift').ruta; await no(swift(uno, x.admin), /lo subió Rodo\. Queda ese/); expect((await ver(x.admin, uno)).documentos.find((d: any) => d.tipo === 'swift').ruta).toBe(r1)
-    await swift(dos, x.admin); await no(swift(dos), /lo subió Administrador\. Queda ese/); await no(x.como(rodo)('subir_swift', { p_id: dos, p_documento: await x.archivo(rodo, 's.pdf'), p_cambiar: true }), /Queda ese/)
+    await swift(dos, x.admin); await no(swift(dos), /lo subió Administrador\. Queda ese/)
     await ad('subir_swift', { p_id: uno, p_documento: await x.archivo(x.admin, 'nuevo.pdf'), p_cambiar: true }); expect((await ver(x.admin, uno)).documentos.find((d: any) => d.tipo === 'swift').nombre).toBe('nuevo.pdf')
   })
   it('el cliente y el cliente final nunca ven los nombres ni los pasos del equipo', async () => {
@@ -79,6 +79,23 @@ describe('de qué cuenta sale', () => {
   })
   it('si nadie del equipo aprueba, la cuenta se elige antes del OK', async () => {
     await ad('configurar_persona', { p_id: fran, p_permisos: {} }); await ad('guardar_sociedad', { p_id: null, p_nombre: 'EMPRESA DOS LLC', p_cuenta: '' }); const id = await confirmado(); await no(ok([id]), /primero elegí de qué cuenta/); await ad('elegir_sociedad', { p_id: id, p_sociedad: soc }); await ok([id]); expect((await ver(rodo, id)).sociedad).toBe('EMPRESA UNO LLC')
+  })
+})
+
+describe('corregir errores de carga', () => {
+  const listoPara = async () => { const id = await confirmado(); await ok([id]); await visto(id); return id }
+  const cambiar = async (s: string, id: string, n: string) => x.como(s)('subir_swift', { p_id: id, p_documento: await x.archivo(s, n), p_cambiar: true })
+  const actual = async (id: string) => (await ver(x.a, id)).documentos.filter((d: any) => d.tipo === 'swift').map((d: any) => d.nombre)
+  it('los dos cambian el SWIFT, lo haya subido quien lo haya subido, y el otro se entera', async () => {
+    const id = await listoPara(); await swift(id, x.admin); await no(swift(id), /Queda ese/); await cambiar(rodo, id, 'rodo.pdf'); expect(await actual(id)).toEqual(['rodo.pdf']); expect(await avisos(x.admin)).toContain('Rodo cambió el SWIFT')
+    await cambiar(x.admin, id, 'admin.pdf'); expect(await actual(id)).toEqual(['admin.pdf']); expect((await avisos(rodo)).some((t: string) => / cambió el SWIFT$/.test(t))).toBe(true); expect((await ver(x.a, id)).estado).toBe('cerrada')
+    const c = await avisos(x.a); expect(c.filter((t: string) => t === 'Se corrigió el SWIFT: usá el nuevo')).toHaveLength(1); expect(c).not.toContain('Ya podés ver el SWIFT'); expect(JSON.stringify([await ver(x.a, id), await x.como(x.a)('listar_novedades')])).not.toContain('Rodo')
+    for (const s of [fran, x.a, x.b]) await no(cambiar(s, id, 'x.pdf'), /permiso|No encontramos/)
+  })
+  it('se deshace "Ya la transferí" mientras no haya SWIFT', async () => {
+    const id = await listoPara(), d = (s: string) => x.como(s)('deshacer_enviada', { p_id: id }); await x.como(rodo)('marcar_enviada', { p_id: id }); for (const s of [fran, x.a]) await no(d(s), /permiso|No encontramos/)
+    await d(rodo); expect(await ver(rodo, id)).toMatchObject({ enviada: null, enviada_por: null, falta_visto: false }); expect((await ver(rodo, id)).visto).toBeTruthy(); expect(await avisos(x.admin)).toContain('Rodo corrigió: la transferencia todavía no se hizo'); expect(await avisos(x.a)).not.toContain('Rodo corrigió: la transferencia todavía no se hizo')
+    await x.como(rodo)('marcar_enviada', { p_id: id }); await d(x.admin); expect((await ver(rodo, id)).enviada).toBeNull(); await swift(id); await no(d(rodo), /./); expect((await ver(x.admin, id)).estado).toBe('cerrada')
   })
 })
 
